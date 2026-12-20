@@ -6,7 +6,8 @@ import { useAuth } from '@/hooks/useAuth';
 import OrdersTable from '@/components/user/orders/OrdersTable';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
-import { ArrowLeft, Package } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
+import { loginPath } from '@/lib/Hosts';
 
 export default function MisOrdenesContent() {
   const router = useRouter();
@@ -15,9 +16,9 @@ export default function MisOrdenesContent() {
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
       toast.info('Inicia sesión para ver tus órdenes');
-      router.push('/login');
+      router.push(loginPath('/perfil/mis-ordenes'));
     }
-  }, [isAuthenticated, authLoading]);
+  }, [isAuthenticated, authLoading, router]);
 
   if (authLoading) {
     return null;

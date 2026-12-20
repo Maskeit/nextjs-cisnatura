@@ -10,7 +10,6 @@ import {
     FieldSeparator,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { useRouter } from "next/navigation"
 import { useState } from "react"
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
@@ -36,7 +35,6 @@ interface LoginFormProps {
 }
 
 export const LoginForm = ({ className, onSubmit, onGoogleLogin, isLoading, error }: LoginFormProps) => {
-    const router = useRouter();
     const [showPassword, setShowPassword] = useState(false);
     const form = useForm<z.infer<typeof formSchema>>({
         resolver: zodResolver(formSchema),

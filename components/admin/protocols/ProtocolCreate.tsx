@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm, useFieldArray } from "react-hook-form";
+import { useForm, useFieldArray, type Resolver, type UseFormReturn } from "react-hook-form";
 import { z } from "zod";
 import {
   Dialog,
@@ -41,6 +41,7 @@ import { SimpleList } from "@/interfaces/Products";
 import { generateSlug } from "@/lib/utils"
 import { FileUpload } from "./FileUpload";
 
+import { getErrorMessage } from '@/lib/ApiErrors';
 const resourceSchema = z.object({
   resource_type: z.enum(["image", "pdf", "video", "link", "download"]),
   title: z.string().min(2, "Título requerido"),
@@ -106,16 +107,16 @@ export const ProtocolCreateDialog = ({
           ProtocolController.adminListCategories()  
         ]);
         setProducts(productsRes.products);
-        setCategories(categoriesRes.map((cat: any) => ({ id: cat.id, name: cat.name })));
+        setCategories(categoriesRes.map((cat) => ({ id: cat.id, name: cat.name })));
       } catch (error) {
-        toast.error("Error al cargar datos");
+        toast.error(getErrorMessage(error, "Error al cargar datos"));
       }
     };
     fetchData();
   }, [open]);
 
   const form = useForm<ProtocolFormValues>({
-    resolver: zodResolver(protocolSchema) as any,
+    resolver: zodResolver(protocolSchema) as Resolver<ProtocolFormValues>,
     defaultValues: {
       name: "",
       slug: "",
@@ -132,7 +133,7 @@ export const ProtocolCreateDialog = ({
     },
   });
 
-  const { fields, append, remove, move } = useFieldArray({
+  const { fields, append, remove } = useFieldArray({
     control: form.control,
     name: "phases",
   });
@@ -194,11 +195,9 @@ export const ProtocolCreateDialog = ({
       form.reset();
       onOpenChange(false);
       onProtocolCreated?.();
-    } catch (error: any) {
+    } catch (error) {
       const msg =
-        error.response?.data?.detail?.message ||
-        error.response?.data?.message ||
-        "Error al crear el protocolo";
+        getErrorMessage(error, "Error al crear el protocolo");
       toast.error(msg);
     } finally {
       setIsLoading(false);
@@ -683,9 +682,8 @@ export const ProtocolCreateDialog = ({
                     phaseIndex={index}
                     form={form}
                     onEditingPhaseChange={setEditingPhaseIndex}
-                    fileUploadOpen={fileUploadOpen}
                     setFileUploadOpen={setFileUploadOpen}
-                    pendingResourceUrl={pendingResourceUrl}
+                    pendingResourceUrl={editingPhaseIndex === index ? pendingResourceUrl : null}
                     setPendingResourceUrl={setPendingResourceUrl}
                   />
                 </div>
@@ -724,9 +722,8 @@ export const ProtocolCreateDialog = ({
 
 interface PhaseResourcesSectionProps {
   phaseIndex: number;
-  form: any;
+  form: UseFormReturn<ProtocolFormValues>;
   onEditingPhaseChange: (index: number | null) => void;
-  fileUploadOpen: boolean;
   setFileUploadOpen: (open: boolean) => void;
   pendingResourceUrl: string | null;
   setPendingResourceUrl: (url: string | null) => void;
@@ -736,7 +733,6 @@ const PhaseResourcesSection = ({
   phaseIndex,
   form,
   onEditingPhaseChange,
-  fileUploadOpen,
   setFileUploadOpen,
   pendingResourceUrl,
   setPendingResourceUrl,
@@ -751,12 +747,12 @@ const PhaseResourcesSection = ({
   const [newResourceType, setNewResourceType] = useState<"image" | "pdf" | "video" | "link" | "download">("pdf");
   const [newResourceUrl, setNewResourceUrl] = useState("");
 
-  // Auto-populate URL field when a file upload completes for this phase
-  useEffect(() => {
-    if (pendingResourceUrl) {
-      setNewResourceUrl(pendingResourceUrl);
-    }
-  }, [pendingResourceUrl]);
+  // Auto-completa la URL cuando termina una subida (ajuste en render, sin efecto)
+  const [prevPendingUrl, setPrevPendingUrl] = useState(pendingResourceUrl);
+  if (pendingResourceUrl !== prevPendingUrl) {
+    setPrevPendingUrl(pendingResourceUrl);
+    if (pendingResourceUrl) setNewResourceUrl(pendingResourceUrl);
+  }
 
   const handleAddResource = () => {
     const effectiveUrl = newResourceUrl || pendingResourceUrl || "";
@@ -806,7 +802,7 @@ const PhaseResourcesSection = ({
       {/* Lista de recursos existentes */}
       {resourceFields.length > 0 && (
         <div className="space-y-2 bg-muted/30 p-2 rounded border border-dashed">
-          {resourceFields.map((resource: any, rIndex) => (
+          {resourceFields.map((resource, rIndex) => (
             <div
               key={resource.id}
               className="flex items-center justify-between bg-background p-2 rounded border text-xs"

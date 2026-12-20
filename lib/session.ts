@@ -1,77 +1,33 @@
 /**
- * Utilidades para gestión de sesión y limpieza de datos
+ * Limpieza de sesión del lado del cliente.
+ * Sin dependencias de lib/api.ts para que el interceptor pueda usarla.
  */
+import { cookieStorage } from "@/lib/cookies";
 
-import { cookieStorage } from './cookies';
-import { api } from './api';
+/** Datos de checkout que no deben sobrevivir a la sesión. */
+const SESSION_LOCAL_STORAGE_KEYS = ["selected_address_id", "last_order_id"] as const;
 
-/**
- * Limpia completamente la sesión del usuario
- * Incluye cookies, localStorage, y headers de axios
- */
+/** Borra cookies legibles y datos de checkout en localStorage. */
 export function clearSession(): void {
-  // Limpiar cookies de autenticación
   cookieStorage.clearAuth();
-
-  // Limpiar header de autorización de axios
-  delete api.defaults.headers.common['Authorization'];
-
-  // Limpiar datos de checkout/carrito del localStorage
-  if (typeof window !== 'undefined') {
-    localStorage.removeItem('selected_address_id');
-    localStorage.removeItem('last_order_id');
+  if (typeof window !== "undefined") {
+    for (const key of SESSION_LOCAL_STORAGE_KEYS) localStorage.removeItem(key);
   }
 }
 
-/**
- * Verifica si la sesión es válida
- * Chequea que existan tanto el token como los datos de usuario
- */
-export function isSessionValid(): boolean {
-  const token = cookieStorage.getAccessToken();
-  const user = cookieStorage.getUser();
-
-  return !!token && !!user;
-}
+let isRedirecting = false;
 
 /**
- * Redirige al login limpiando la sesión
- * @param currentPath - Ruta actual para redirect después del login
- * @param reason - Razón de la redirección (opcional)
+ * Sesión expirada o inválida: limpia y redirige a /login con la ruta actual.
+ * En el subdominio del panel, /login se sirve en el mismo subdominio.
  */
-export function redirectToLogin(currentPath?: string, reason?: 'expired' | 'invalid'): void {
-  if (typeof window === 'undefined') return;
+export function handleSessionExpired(): void {
+  if (typeof window === "undefined" || isRedirecting) return;
+  isRedirecting = true;
 
   clearSession();
 
-  const path = currentPath || window.location.pathname;
-  let loginUrl = `/login?redirect=${encodeURIComponent(path)}`;
-
-  if (reason === 'expired') {
-    loginUrl += '&session_expired=true';
-  } else if (reason === 'invalid') {
-    loginUrl += '&session_invalid=true';
-  }
-
-  window.location.href = loginUrl;
-}
-
-/**
- * Inicializa la sesión desde las cookies
- * Configura el token de axios si existe una sesión válida
- * 
- * IMPORTANTE: NO limpia la sesión si no es válida.
- * La limpieza solo debe ocurrir en logout explícito o error 401.
- */
-export function initializeSession(): boolean {
-  const token = cookieStorage.getAccessToken();
-
-  if (token) {
-    api.defaults.headers.common['Authorization'] = `Bearer ${token}`;
-    return true;
-  }
-
-  // No hay token - simplemente retornar false sin limpiar nada
-  // Esto evita race conditions donde las cookies aún no están disponibles
-  return false;
+  const currentPath = `${window.location.pathname}${window.location.search}`;
+  const params = new URLSearchParams({ redirect: currentPath, session_expired: "true" });
+  window.location.href = `/login?${params.toString()}`;
 }

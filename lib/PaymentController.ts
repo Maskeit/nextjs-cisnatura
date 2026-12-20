@@ -2,6 +2,7 @@ import { api } from "./api";
 import type {
   CreateCheckoutSessionResponse,
   CreateStripeCheckoutRequest,
+  RecoverStripeSessionResponse,
   StripePaymentInfo,
 } from "@/interfaces/Payment";
 
@@ -26,11 +27,7 @@ class PaymentController {
    */
   static createStripeCheckoutSession = async (
     data: CreateStripeCheckoutRequest
-  ): Promise<{
-    session_id: string;
-    client_secret: string;
-    url?: string;
-  }> => {
+  ): Promise<CreateCheckoutSessionResponse["data"]> => {
     const response = await api.post<CreateCheckoutSessionResponse>(
       "/payments/stripe/create-checkout-session",
       data
@@ -53,24 +50,23 @@ class PaymentController {
     const response = await api.get<{
       success: boolean;
       data: StripePaymentInfo;
-    }>(`/payments/stripe/session/${sessionId}`);
+    }>(`/payments/stripe/session/${encodeURIComponent(sessionId)}`);
     return response.data.data;
   };
 
   /**
-   * Helper: Obtener métodos de pago disponibles
-   * Útil para mostrar opciones en UI
-   */
-  /**
    * Recuperar una sesión de Stripe ya pagada cuya orden no se creó (admin)
    */
-  static recoverStripeSession = async (sessionId: string): Promise<{ success: boolean; message: string; order_id: number | null }> => {
-    const response = await api.post<{ success: boolean; message: string; order_id: number | null }>(
-      `/payments/stripe/recover-session/${sessionId}`
+  static recoverStripeSession = async (sessionId: string): Promise<RecoverStripeSessionResponse> => {
+    const response = await api.post<RecoverStripeSessionResponse>(
+      `/payments/stripe/recover-session/${encodeURIComponent(sessionId)}`
     );
     return response.data;
   };
 
+  /**
+   * Helper: métodos de pago disponibles para la UI
+   */
   static getAvailablePaymentMethods = () => {
     return [
       {

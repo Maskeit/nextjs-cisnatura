@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AuthAPI } from "@/lib/Auth";
+import { getErrorMessage } from "@/lib/ApiErrors";
 import { toast } from "sonner";
 import { Loader2, CheckCircle2, XCircle, ArrowRight } from "lucide-react";
 import Image from "next/image";
@@ -13,60 +14,43 @@ export default function VerifyEmailResetContent() {
     const searchParams = useSearchParams();
     const token = searchParams.get("token");
     
-    const [status, setStatus] = useState<"loading" | "success" | "error">("loading");
-    const [message, setMessage] = useState("");
+    const [verifyStatus, setVerifyStatus] = useState<"loading" | "success" | "error">("loading");
+    const [verifyMessage, setVerifyMessage] = useState("");
     const [email, setEmail] = useState("");
 
-    useEffect(() => {
-        if (token) {
-            verifyResetToken(token);
-        } else {
-            setStatus("error");
-            setMessage("Token de verificación no proporcionado");
-        }
-    }, [token]);
+    // Sin token no hay nada que validar: se deriva en el render (sin setState en el efecto)
+    const status = token ? verifyStatus : "error";
+    const message = token ? verifyMessage : "Token de verificación no proporcionado";
 
-    const verifyResetToken = async (verificationToken: string) => {
-        try {
-            const response = await AuthAPI.verifyEmailRecover({ token: verificationToken });
-            
-            if (response && response.data?.email) {
-                setStatus("success");
-                setMessage("Token válido. Redirigiendo al formulario de reseteo...");
+    useEffect(() => {
+        if (!token) return;
+        let ignore = false;
+
+        AuthAPI.verifyEmailRecover({ token })
+            .then((response) => {
+                if (ignore || !response.data?.email) return;
+                setVerifyStatus("success");
+                setVerifyMessage("Token válido. Redirigiendo al formulario de reseteo...");
                 setEmail(response.data.email);
-                
+
                 toast.success("Token verificado correctamente", {
                     description: "Serás redirigido al formulario de cambio de contraseña",
                 });
-                
-                // Redirigir a la página de reset password con el token
                 setTimeout(() => {
-                    router.push(`/reset-password?token=${verificationToken}`);
+                    router.push(`/reset-password?token=${encodeURIComponent(token)}`);
                 }, 2000);
-            }
-        } catch (err: any) {
-            console.error("Error al verificar token:", err);
-            
-            let errorMessage = "Error al verificar el token";
-            
-            if (err.response?.data?.detail) {
-                const errorDetail = err.response.data.detail;
-                if (errorDetail.message) {
-                    errorMessage = errorDetail.message;
-                } else if (typeof errorDetail === "string") {
-                    errorMessage = errorDetail;
-                }
-            } else if (err.response?.status === 400) {
-                errorMessage = "Token de verificación inválido o expirado";
-            } else if (!err.response) {
-                errorMessage = "Error de conexión. Verifica tu conexión a internet.";
-            }
-            
-            setStatus("error");
-            setMessage(errorMessage);
-            toast.error(errorMessage);
-        }
-    };
+            })
+            .catch((err) => {
+                if (ignore) return;
+                console.error("Error al verificar token:", err);
+                const errorMessage = getErrorMessage(err, "Error al verificar el token");
+                setVerifyStatus("error");
+                setVerifyMessage(errorMessage);
+                toast.error(errorMessage);
+            });
+
+        return () => { ignore = true; };
+    }, [token, router]);
 
     const handleRequestNewToken = () => {
         router.push("/recover-password");

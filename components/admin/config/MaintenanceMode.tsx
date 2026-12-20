@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import * as React from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
@@ -22,6 +21,7 @@ import { toast } from 'sonner';
 import AdminConfigController from '@/lib/AdminConfigController';
 import { AdminSettings } from '@/interfaces/AdminConfig';
 
+import { getErrorMessage } from '@/lib/ApiErrors';
 interface MaintenanceModeProps {
   settings: AdminSettings;
   onUpdate: (settings: AdminSettings) => void;
@@ -33,11 +33,14 @@ export function MaintenanceMode({ settings, onUpdate }: MaintenanceModeProps) {
   const [showDialog, setShowDialog] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
-  // Sincronizar con cambios externos
-  React.useEffect(() => {
+  // Sincronizar con cambios externos durante el render (sin efecto ni render extra)
+  const syncKey = `${settings.maintenance_mode}|${settings.maintenance_message ?? ''}`;
+  const [syncedKey, setSyncedKey] = useState(syncKey);
+  if (syncedKey !== syncKey) {
+    setSyncedKey(syncKey);
     setIsEnabled(settings.maintenance_mode);
     setMessage(settings.maintenance_message || '');
-  }, [settings.maintenance_mode, settings.maintenance_message]);
+  }
 
   const handleToggle = (checked: boolean) => {
     setIsEnabled(checked);
@@ -68,9 +71,9 @@ export function MaintenanceMode({ settings, onUpdate }: MaintenanceModeProps) {
           : '✅ Modo mantenimiento desactivado'
       );
       setShowDialog(false);
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error updating maintenance mode:', error);
-      toast.error(error.response?.data?.message || 'Error al actualizar modo mantenimiento');
+      toast.error(getErrorMessage(error, 'Error al actualizar modo mantenimiento'));
       setIsEnabled(settings.maintenance_mode);
     } finally {
       setIsLoading(false);

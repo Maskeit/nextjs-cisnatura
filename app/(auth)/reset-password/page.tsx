@@ -6,6 +6,7 @@ import ResetPasswordForm from "@/components/auth/ResetPasswordForm";
 import { ArrowLeft } from "lucide-react";
 import { AuthAPI } from "@/lib/Auth";
 import { toast } from "sonner";
+import { getErrorMessage, showApiError } from "@/lib/ApiErrors";
 
 function ResetPasswordContent() {
     const router = useRouter();
@@ -31,15 +32,9 @@ function ResetPasswordContent() {
                 if (response.data?.email) {
                     setEmail(response.data.email);
                 }
-            } catch (err: any) {
+            } catch (err) {
                 console.error("Error validando token:", err);
-                let errorMessage = "Token inválido o expirado";
-                
-                if (err.response?.data?.detail?.message) {
-                    errorMessage = err.response.data.detail.message;
-                }
-                
-                toast.error(errorMessage);
+                toast.error(getErrorMessage(err, "Token inválido o expirado"));
                 setTimeout(() => {
                     router.push("/recover-password");
                 }, 2000);
@@ -80,26 +75,10 @@ function ResetPasswordContent() {
                 setError(errorMsg);
                 toast.error(errorMsg);
             }
-        } catch (err: any) {
+        } catch (err) {
             console.error("Error al restablecer contraseña:", err);
-
-            let errorMessage = "Error al actualizar la contraseña. Por favor intenta de nuevo.";
-
-            if (err.response?.data?.detail) {
-                const errorDetail = err.response.data.detail;
-                if (errorDetail.message) {
-                    errorMessage = errorDetail.message;
-                } else if (typeof errorDetail === "string") {
-                    errorMessage = errorDetail;
-                }
-            } else if (err.response?.status === 400) {
-                errorMessage = "Token inválido o expirado. Solicita un nuevo enlace.";
-            } else if (!err.response) {
-                errorMessage = "Error de conexión. Verifica tu conexión a internet.";
-            }
-
-            setError(errorMessage);
-            toast.error(errorMessage);
+            // INVALID_TOKEN / TOKEN_EXPIRED / VALIDATION_ERROR (un toast por campo)
+            setError(showApiError(err, "Error al actualizar la contraseña. Por favor intenta de nuevo."));
         } finally {
             setIsLoading(false);
         }

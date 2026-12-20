@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import "@/app/globals.css";
-import { SITE_URL } from "@/lib/seo";
+import { SITE_URL } from "@/lib/Hosts";
+import { ThemeProvider } from "@/components/theme-provider";
+import { Toaster } from "@/components/ui/sonner";
 
 export const metadata: Metadata = {
   // Base para resolver canonical, Open Graph y demás URLs relativas de metadata.
@@ -17,7 +19,12 @@ export default function RootLayout({
   return (
     <html lang="es" suppressHydrationWarning>
       <body className="antialiased">
-        {children}
+        {/* Un solo ThemeProvider y Toaster para toda la app: no se desmontan al
+            cambiar de grupo de rutas (login → tienda) y no se pierden los toasts. */}
+        <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+          {children}
+          <Toaster />
+        </ThemeProvider>
       </body>
     </html>
   );

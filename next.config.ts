@@ -8,8 +8,19 @@ import path from "path";
 // server.js y .next/ directamente en .next/standalone/.
 const projectRoot = path.join(__dirname);
 
+// En desarrollo Next bloquea los recursos de /_next pedidos desde un host distinto
+// a localhost. El panel se prueba en admin.localhost:3000 (NEXT_PUBLIC_ADMIN_URL).
+const devAdminHost = (() => {
+  try {
+    return new URL(process.env.NEXT_PUBLIC_ADMIN_URL ?? "").hostname;
+  } catch {
+    return "admin.localhost";
+  }
+})();
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  allowedDevOrigins: [devAdminHost, "*.localhost"],
   output: 'standalone',
   outputFileTracingRoot: projectRoot,
   // Turbopack (build por defecto en Next 16) debe usar la misma raíz.

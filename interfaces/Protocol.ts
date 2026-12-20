@@ -44,17 +44,6 @@ export interface ProtocolPhase {
   updated_at: string | null;
 }
 
-export interface ProtocolPhaseCreate {
-  title: string;
-  slug: string;
-  description?: string;
-  content: string;
-  order: number;
-  duration_minutes?: number;
-  is_required?: boolean;
-  resources?: ProtocolResourceCreate[];
-}
-
 // ==================== CATEGORY ====================
 export interface ProtocolCategory {
   id: number;
@@ -311,22 +300,22 @@ export interface ProtocolPublicListResponse {
 }
 
 // ==================== ERRORS ====================
-export type ProtocolErrorCode =
+// Códigos y mensajes en lib/ApiErrors.ts (una sola fuente).
+export type ProtocolErrorCode = Extract<
+  import("@/lib/ApiErrors").ApiErrorCode,
   | "PROTOCOL_NOT_FOUND"
   | "PROTOCOL_ACCESS_DENIED"
-  | "PROTOCOL_ALREADY_PUBLISHED"
-  | "PROTOCOL_NO_PHASES"
-  | "UNAUTHORIZED"
-  | "FORBIDDEN"
-  | "VALIDATION_ERROR";
+  | "PROTOCOL_ALREADY_OWNED"
+  | "PROTOCOL_HAS_PURCHASES"
+  | "PROTOCOL_HAS_NO_PHASES"
+  | "PHASE_NOT_FOUND"
+  | "CANNOT_DELETE_LAST_PHASE"
+  | "CATEGORY_HAS_PROTOCOLS"
+  | "CATEGORY_NOT_FOUND"
+  | "DUPLICATE_NAME"
+  | "DUPLICATE_SLUG"
+  | "ADMIN_REQUIRED"
+  | "VALIDATION_ERROR"
+>;
 
-export interface ProtocolApiError {
-  success: false;
-  status_code: number;
-  message: string;
-  error: ProtocolErrorCode;
-}
-
-export interface ProtocolApiErrorWrapper {
-  detail: ProtocolApiError;
-}
+export type ProtocolApiError = import("@/lib/ApiErrors").ApiErrorBody;

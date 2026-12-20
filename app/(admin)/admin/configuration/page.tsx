@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -13,28 +13,28 @@ import { OtherSettings } from '@/components/admin/config/OtherSettings';
 import AdminConfigController from '@/lib/AdminConfigController';
 import { AdminSettings } from '@/interfaces/AdminConfig';
 
+import { getErrorMessage } from '@/lib/ApiErrors';
+
 export default function ConfigurationPage() {
   const [settings, setSettings] = useState<AdminSettings | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const loadSettings = useCallback(
+    () =>
+      (async () => {
+        const data = await AdminConfigController.getSettings();
+        setSettings(data);
+        setError(null);
+      })()
+        .catch((err) => setError(getErrorMessage(err, 'Error al cargar configuraciones')))
+        .finally(() => setIsLoading(false)),
+    [],
+  );
+
   useEffect(() => {
-    loadSettings();
-  }, []);
-
-  const loadSettings = async () => {
-    setIsLoading(true);
-    setError(null);
-
-    try {
-      const data = await AdminConfigController.getSettings();
-      setSettings(data);
-    } catch (err: any) {      
-      setError(err.response?.data?.message || 'Error al cargar configuraciones');
-    } finally {
-      setIsLoading(false);
-    }
-  };
+    void loadSettings();
+  }, [loadSettings]);
 
   const handleUpdate = (updatedSettings: AdminSettings) => {
     setSettings(updatedSettings);

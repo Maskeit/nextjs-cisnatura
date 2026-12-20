@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import { Input } from '@/components/ui/input';
@@ -11,6 +11,7 @@ import { toast } from 'sonner';
 import AdminConfigController from '@/lib/AdminConfigController';
 import { AdminSettings } from '@/interfaces/AdminConfig';
 
+import { getErrorMessage } from '@/lib/ApiErrors';
 interface OtherSettingsProps {
   settings: AdminSettings;
   onUpdate: (settings: AdminSettings) => void;
@@ -21,11 +22,14 @@ export function OtherSettings({ settings, onUpdate }: OtherSettingsProps) {
   const [allowRegistration, setAllowRegistration] = useState(settings.allow_user_registration);
   const [maxItems, setMaxItems] = useState(settings.max_items_per_order.toString());
 
-  // Sincronizar con cambios externos
-  useEffect(() => {
+  // Sincronizar con cambios externos durante el render (sin efecto ni render extra)
+  const syncKey = `${settings.allow_user_registration}|${settings.max_items_per_order}`;
+  const [syncedKey, setSyncedKey] = useState(syncKey);
+  if (syncedKey !== syncKey) {
+    setSyncedKey(syncKey);
     setAllowRegistration(settings.allow_user_registration);
     setMaxItems(settings.max_items_per_order.toString());
-  }, [settings.allow_user_registration, settings.max_items_per_order]);
+  }
 
   const handleUpdateRegistration = async (enabled: boolean) => {
     setIsLoading(true);
@@ -44,9 +48,9 @@ export function OtherSettings({ settings, onUpdate }: OtherSettingsProps) {
           ? '✅ Registro de usuarios habilitado'
           : '⚠️ Registro de usuarios deshabilitado'
       );
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error updating registration:', error);
-      toast.error(error.response?.data?.message || 'Error al actualizar configuración');
+      toast.error(getErrorMessage(error, 'Error al actualizar configuración'));
       setAllowRegistration(settings.allow_user_registration);
     } finally {
       setIsLoading(false);
@@ -72,9 +76,9 @@ export function OtherSettings({ settings, onUpdate }: OtherSettingsProps) {
       onUpdate(refreshed);
       
       toast.success('✅ Límite de items actualizado');
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error updating max items:', error);
-      toast.error(error.response?.data?.message || 'Error al actualizar límite');
+      toast.error(getErrorMessage(error, 'Error al actualizar límite'));
     } finally {
       setIsLoading(false);
     }

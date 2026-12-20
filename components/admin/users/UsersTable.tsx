@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import UserController from '@/lib/UserController';
 import type { UserAdminListItem, UserAdminListParams } from '@/interfaces/User';
@@ -59,6 +59,8 @@ import {
   Trash2,
 } from 'lucide-react';
 
+import { getErrorCode, getErrorMessage, isAuthError } from '@/lib/ApiErrors';
+import { ADMIN_ROUTES } from '@/lib/Hosts';
 interface UsersTableProps {
   initialPage?: number;
   initialLimit?: number;
@@ -102,45 +104,44 @@ export default function UsersTable({ initialPage = 1, initialLimit = 20 }: Users
     isLoading: false,
   });
 
+
+  const loadUsers = useCallback(
+    () =>
+      (async () => {
+        setIsLoading(true);
+        const params: UserAdminListParams = {
+          page: currentPage,
+          limit: limit,
+        };
+
+        if (searchTerm) params.search = searchTerm;
+        if (statusFilter !== 'all') params.is_active = statusFilter === 'active';
+        if (roleFilter !== 'all') params.is_admin = roleFilter === 'admin';
+        if (verifiedFilter !== 'all') params.email_verified = verifiedFilter === 'verified';
+
+        const response = await UserController.getUsers(params);
+      
+        setUsers(response.data.users);
+        setTotalPages(response.data.pagination.total_pages);
+        setTotalUsers(response.data.pagination.total);
+        setHasNext(response.data.pagination.has_next);
+        setHasPrev(response.data.pagination.has_prev);
+      })()
+        .catch((error) => {
+          console.error('Error al cargar usuarios:', error);
+      
+          // En 401 el interceptor renueva la sesión o redirige a /login
+          if (!isAuthError(error)) toast.error(getErrorMessage(error, 'Error al cargar usuarios'));
+        })
+        .finally(() => {
+          setIsLoading(false);
+        }),
+    [currentPage, limit, searchTerm, statusFilter, roleFilter, verifiedFilter],
+  );
+
   useEffect(() => {
-    loadUsers();
-  }, [currentPage, limit, searchTerm, statusFilter, roleFilter, verifiedFilter]);
-
-  const loadUsers = async () => {
-    setIsLoading(true);
-    try {
-      const params: UserAdminListParams = {
-        page: currentPage,
-        limit: limit,
-      };
-
-      if (searchTerm) params.search = searchTerm;
-      if (statusFilter !== 'all') params.is_active = statusFilter === 'active';
-      if (roleFilter !== 'all') params.is_admin = roleFilter === 'admin';
-      if (verifiedFilter !== 'all') params.email_verified = verifiedFilter === 'verified';
-
-      const response = await UserController.getUsers(params);
-      
-      setUsers(response.data.users);
-      setTotalPages(response.data.pagination.total_pages);
-      setTotalUsers(response.data.pagination.total);
-      setHasNext(response.data.pagination.has_next);
-      setHasPrev(response.data.pagination.has_prev);
-    } catch (error: any) {
-      console.error('Error al cargar usuarios:', error);
-      
-      if (error.response?.status === 401) {
-        toast.error('Sesión expirada');
-        router.push('/login');
-      } else if (error.response?.status === 403) {
-        toast.error('No tienes permisos para ver esta información');
-      } else {
-        toast.error('Error al cargar usuarios');
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  };
+    void loadUsers();
+  }, [loadUsers]);
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
@@ -164,7 +165,7 @@ export default function UsersTable({ initialPage = 1, initialLimit = 20 }: Users
   };
 
   const handleViewDetails = (userId: string) => {
-    router.push(`/admin/users/${userId}`);
+    router.push(ADMIN_ROUTES.user(userId));
   };
 
   const handleToggleActive = async (user: UserAdminListItem) => {
@@ -181,8 +182,8 @@ export default function UsersTable({ initialPage = 1, initialLimit = 20 }: Users
           await UserController.updateUser(user.id, { is_active: newStatus });
           toast.success(newStatus ? 'Usuario activado' : 'Usuario desactivado');
           await loadUsers();
-        } catch (error: any) {
-          if (error.response?.data?.error === 'CANNOT_DEMOTE_SELF') {
+        } catch (error) {
+          if (getErrorCode(error) === 'CANNOT_DEMOTE_SELF') {
             toast.error('No puedes desactivarte a ti mismo');
           } else {
             toast.error('Error al actualizar usuario');
@@ -209,8 +210,8 @@ export default function UsersTable({ initialPage = 1, initialLimit = 20 }: Users
           await UserController.updateUser(user.id, { is_admin: newRole });
           toast.success(newRole ? 'Usuario promovido a administrador' : 'Permisos de administrador removidos');
           await loadUsers();
-        } catch (error: any) {
-          if (error.response?.data?.error === 'CANNOT_DEMOTE_SELF') {
+        } catch (error) {
+          if (getErrorCode(error) === 'CANNOT_DEMOTE_SELF') {
             toast.error('No puedes quitarte tus propios permisos de administrador');
           } else {
             toast.error('Error al actualizar usuario');
@@ -233,8 +234,8 @@ export default function UsersTable({ initialPage = 1, initialLimit = 20 }: Users
       await UserController.updateUser(user.id, { email_verified: true });
       toast.success('Email verificado manualmente');
       await loadUsers();
-    } catch (error: any) {
-      toast.error('Error al verificar email');
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Error al verificar email'));
     }
   };
 
@@ -248,10 +249,10 @@ export default function UsersTable({ initialPage = 1, initialLimit = 20 }: Users
           await UserController.deleteUser(user.id);
           toast.success('Usuario eliminado permanentemente');
           await loadUsers();
-        } catch (error: any) {
-          if (error.response?.data?.error === 'CANNOT_DELETE_ADMIN') {
+        } catch (error) {
+          if (getErrorCode(error) === 'CANNOT_DELETE_ADMIN') {
             toast.error('No puedes eliminar administradores');
-          } else if (error.response?.data?.error === 'CANNOT_DELETE_SELF') {
+          } else if (getErrorCode(error) === 'CANNOT_DELETE_SELF') {
             toast.error('No puedes eliminarte a ti mismo');
           } else {
             toast.error('Error al eliminar usuario');

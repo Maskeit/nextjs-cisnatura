@@ -1,7 +1,8 @@
 // Fuente única de URLs y rutas para sitemap.xml, robots.txt y metadata SEO.
 import { serverApi } from "@/lib/server-api"
+import { SITE_URL } from "@/lib/Hosts"
 
-export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://cisnaturatienda.com").replace(/\/$/, "")
+export { SITE_URL }
 
 // Páginas estáticas públicas que deben indexarse.
 export const STATIC_PUBLIC_PATHS = ["/", "/protocolos"] as const

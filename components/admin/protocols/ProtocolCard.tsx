@@ -21,6 +21,7 @@ import {
 import { toast } from "sonner";
 import ProtocolController from "@/lib/ProtocolController";
 
+import { getErrorMessage } from '@/lib/ApiErrors';
 interface ProtocolCardProps {
   protocol: Protocol;
   onProtocolUpdated?: () => void;
@@ -50,8 +51,8 @@ export default function AdminProtocolCard({ protocol, onProtocolUpdated }: Proto
       toast.success("Protocolo eliminado");
       onProtocolUpdated?.();
       setIsDeleteOpen(false);
-    } catch (error: any) {
-      const msg = error.response?.data?.message || "Error al eliminar";
+    } catch (error) {
+      const msg = getErrorMessage(error, "Error al eliminar");
       toast.error(msg);
     } finally {
       setIsDeleting(false);

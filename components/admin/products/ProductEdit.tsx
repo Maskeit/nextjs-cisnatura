@@ -49,6 +49,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
+import { getErrorMessage } from '@/lib/ApiErrors';
 const productSchema = z.object({
   name: z.string().min(2, "El nombre debe tener al menos 2 caracteres"),
   slug: z.string().min(2, "El slug debe tener al menos 2 caracteres"),
@@ -101,22 +102,10 @@ export const ProductEdit = ({ product, open, onOpenChange, onProductUpdated }: P
       setIsHardDeleteDialogOpen(false);
       onOpenChange(false);
       if (onProductUpdated) onProductUpdated();
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error al eliminar producto:', error);
       
-      let errorMessage = 'Error al eliminar el producto';
-      
-      if (error.response?.data?.message) {
-        errorMessage = error.response.data.message;
-      } else if (error.response?.data?.detail) {
-        const errorDetail = error.response.data.detail;
-        if (typeof errorDetail === 'object' && errorDetail.message) {
-          errorMessage = errorDetail.message;
-        } else if (typeof errorDetail === 'string') {
-          errorMessage = errorDetail;
-        }
-      }
-      
+      const errorMessage = getErrorMessage(error, 'Error al eliminar el producto');
       toast.error(errorMessage);
     } finally {
       setIsDeleting(false);
@@ -170,22 +159,10 @@ export const ProductEdit = ({ product, open, onOpenChange, onProductUpdated }: P
       toast.success('Producto actualizado correctamente');
       onOpenChange(false);
       if (onProductUpdated) onProductUpdated();
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error al actualizar producto:', error);
       
-      let errorMessage = 'Error al actualizar el producto';
-      
-      if (error.response?.data?.message) {
-        errorMessage = error.response.data.message;
-      } else if (error.response?.data?.detail) {
-        const errorDetail = error.response.data.detail;
-        if (typeof errorDetail === 'object' && errorDetail.message) {
-          errorMessage = errorDetail.message;
-        } else if (typeof errorDetail === 'string') {
-          errorMessage = errorDetail;
-        }
-      }
-      
+      const errorMessage = getErrorMessage(error, 'Error al actualizar el producto');
       toast.error(errorMessage);
     } finally {
       setIsLoading(false);
@@ -479,11 +456,11 @@ export const ProductEdit = ({ product, open, onOpenChange, onProductUpdated }: P
                 <li>Toda la información relacionada</li>
               </ul>
               <div className="text-destructive font-medium">
-                Producto: "<strong>{product.name}</strong>"
+                Producto: &quot;<strong>{product.name}</strong>&quot;
               </div>
               <div className="text-sm text-muted-foreground">
                 💡 Recomendación: En lugar de eliminar, considera desactivar el producto 
-                usando el switch "Producto Activo" arriba.
+                usando el switch &quot;Producto Activo&quot; arriba.
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>

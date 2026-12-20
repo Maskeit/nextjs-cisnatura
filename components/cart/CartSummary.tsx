@@ -40,12 +40,6 @@ export default function CartSummary({
   const formattedShipping = shippingCost === 0 ? 'Gratis' : formatCurrency(shippingCost);
   const formattedTotal = formatCurrency(total);
 
-  const remainingForFreeShipping = freeShippingThreshold && subtotal < freeShippingThreshold 
-    ? freeShippingThreshold - subtotal 
-    : null;
-  
-  const showFreeShippingProgress = remainingForFreeShipping && remainingForFreeShipping > 0;
-
   const handleCheckout = () => {
     router.push('/domicilio');
   };
@@ -102,10 +96,10 @@ export default function CartSummary({
       </div>
 
       {/* Progreso para envío gratis */}
-      {/* {showFreeShippingProgress && (
+      {/* {freeShippingThreshold && subtotal < freeShippingThreshold && (
         <div className="bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-800 rounded-lg p-3">
           <p className="text-xs md:text-sm text-gray-700 dark:text-gray-300 text-center">
-            ¡Agrega {formatCurrency(remainingForFreeShipping!)} más para obtener envío gratis!
+            ¡Agrega {formatCurrency(freeShippingThreshold - subtotal)} más para obtener envío gratis!
           </p>
         </div>
       )} */}

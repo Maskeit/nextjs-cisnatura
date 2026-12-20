@@ -24,7 +24,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -39,6 +38,7 @@ import { Loader2, ImageIcon } from 'lucide-react';
 import { ImageUpload } from './ImageUpload';
 import Image from 'next/image';
 
+import { getErrorMessage } from '@/lib/ApiErrors';
 const productSchema = z.object({
   name: z.string().min(2, "El nombre debe tener al menos 2 caracteres"),
   slug: z.string().min(2, "El slug debe tener al menos 2 caracteres"),
@@ -126,22 +126,10 @@ export const ProductCreate = ({ open, onOpenChange, onProductCreated }: ProductC
       form.reset();
       onOpenChange(false);
       if (onProductCreated) onProductCreated();
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error al crear producto:', error);
       
-      let errorMessage = 'Error al crear el producto';
-      
-      if (error.response?.data?.message) {
-        errorMessage = error.response.data.message;
-      } else if (error.response?.data?.detail) {
-        const errorDetail = error.response.data.detail;
-        if (typeof errorDetail === 'object' && errorDetail.message) {
-          errorMessage = errorDetail.message;
-        } else if (typeof errorDetail === 'string') {
-          errorMessage = errorDetail;
-        }
-      }
-      
+      const errorMessage = getErrorMessage(error, 'Error al crear el producto');
       toast.error(errorMessage);
     } finally {
       setIsLoading(false);

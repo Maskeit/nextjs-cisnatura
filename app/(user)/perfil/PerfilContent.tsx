@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import UserController from '@/lib/UserController';
@@ -23,50 +23,50 @@ import {
   Loader2
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { getErrorMessage, isAuthError } from '@/lib/ApiErrors';
+import { loginPath } from '@/lib/Hosts';
 
 export default function PerfilContent() {
   const router = useRouter();
-  const { user, isAuthenticated, isLoading: authLoading, logout } = useAuth();
+  const { isAuthenticated, isLoading: authLoading, logout } = useAuth();
   const [profileData, setProfileData] = useState<UserProfileSummary | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const hasLoadedRef = useRef(false);
 
-  useEffect(() => {    
-    // Redirigir si no está autenticado
-    if (!authLoading && !isAuthenticated) {
-      toast.info('Inicia sesión para ver tu perfil');
-      router.push('/login');
-      return;
-    }
-
-    // Evitar llamada duplicada en desarrollo (Strict Mode)
-    if (isAuthenticated && !hasLoadedRef.current) {      
-      hasLoadedRef.current = true;
-      loadProfileData();
-    }
-  }, [isAuthenticated, authLoading]);
-
-  const loadProfileData = async () => {
+  const loadProfileData = useCallback(async () => {
     try {
       const response = await UserController.getMyProfileSummary();
       setProfileData(response.data);
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error al cargar perfil:', error);
-      
-      if (error.response?.status === 401 || error.response?.data?.error === 'AUTHENTICATION_REQUIRED') {
-        toast.error('Sesión expirada. Por favor, inicia sesión nuevamente');
-        router.push('/login');
-      } else {
-        toast.error('Error al cargar tu perfil');
+      // En 401 el interceptor intenta renovar la sesión y, si no puede, redirige a /login
+      if (!isAuthError(error)) {
+        toast.error(getErrorMessage(error, 'Error al cargar tu perfil'));
       }
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
+  useEffect(() => {
+    if (authLoading) return;
+
+    if (!isAuthenticated) {
+      toast.info('Inicia sesión para ver tu perfil');
+      router.push(loginPath('/perfil'));
+      return;
+    }
+
+    // Evitar llamada duplicada en desarrollo (Strict Mode)
+    if (!hasLoadedRef.current) {
+      hasLoadedRef.current = true;
+      void loadProfileData();
+    }
+  }, [isAuthenticated, authLoading, router, loadProfileData]);
+
+  // logout() limpia la sesión y redirige a /login
   const handleLogout = () => {
-    logout();
-    router.push('/');
+    void logout();
   };
 
   if (authLoading || isLoading) {

@@ -4,16 +4,14 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ShoppingCart, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { getErrorMessage, isAuthError } from '@/lib/ApiErrors';
+import { loginPath } from '@/lib/Hosts';
 import { Button } from '@/components/ui/button';
 import CartController from '@/lib/CartController';
 
 interface AddToCartButtonProps {
   productId: number;
   stock: number;
-}
-
-interface CartError {
-  response?: { status?: number; data?: { message?: string } };
 }
 
 export default function AddToCartButton({ productId, stock }: AddToCartButtonProps) {
@@ -45,16 +43,12 @@ export default function AddToCartButton({ productId, stock }: AddToCartButtonPro
       }
     } catch (error) {
       console.error('Error al agregar al carrito:', error);
-      const err = error as CartError;
 
-      // Si es 401, redirigir a login
-      if (err.response?.status === 401) {
+      if (isAuthError(error)) {
         toast.error('Debes iniciar sesión para agregar productos al carrito');
-        router.push('/login');
-      } else if (err.response?.data?.message) {
-        toast.error(err.response.data.message);
+        router.push(loginPath());
       } else {
-        toast.error('Error al agregar el producto al carrito');
+        toast.error(getErrorMessage(error, 'Error al agregar el producto al carrito'));
       }
     } finally {
       setIsAddingToCart(false);

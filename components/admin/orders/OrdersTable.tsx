@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { OrderSummaryAdmin, OrderStatus } from '@/interfaces/Orders';
 import {
@@ -45,6 +45,7 @@ import {
   EmptyDescription,
 } from '@/components/ui/empty';
 
+import { ADMIN_ROUTES } from '@/lib/Hosts';
 export default function OrdersTable() {
   const router = useRouter();
   const [orders, setOrders] = useState<OrderSummaryAdmin[]>([]);
@@ -60,30 +61,34 @@ export default function OrdersTable() {
 
   const pageSize = 20;
 
-  const fetchOrders = async () => {
-    setIsLoading(true);
-    try {
-      const skip = (currentPage - 1) * pageSize;
-      const response = await getAdminOrders({
-        skip,
-        limit: pageSize,
-        status: statusFilter === 'all' ? undefined : statusFilter,
-        search: search || undefined,
-      });
+  const fetchOrders = useCallback(
+    () =>
+      (async () => {
+        setIsLoading(true);
+        const skip = (currentPage - 1) * pageSize;
+        const response = await getAdminOrders({
+          skip,
+          limit: pageSize,
+          status: statusFilter === 'all' ? undefined : statusFilter,
+          search: search || undefined,
+        });
 
-      setOrders(response.orders);
-      setTotalOrders(response.total);
-      setTotalPages(Math.ceil(response.total / pageSize));
-    } catch (error) {
-      console.error('Error al cargar órdenes:', error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+        setOrders(response.orders);
+        setTotalOrders(response.total);
+        setTotalPages(Math.ceil(response.total / pageSize));
+      })()
+        .catch((error) => {
+          console.error('Error al cargar órdenes:', error);
+        })
+        .finally(() => {
+          setIsLoading(false);
+        }),
+    [currentPage, statusFilter, search],
+  );
 
   useEffect(() => {
-    fetchOrders();
-  }, [currentPage, statusFilter, search]);
+    void fetchOrders();
+  }, [fetchOrders]);
 
   const handleSearch = () => {
     setSearch(searchInput);
@@ -247,7 +252,7 @@ export default function OrdersTable() {
                   <TableRow
                     key={order.id}
                     className="cursor-pointer hover:bg-muted/50"
-                    onClick={() => router.push(`/admin/ordenes/${order.id}`)}
+                    onClick={() => router.push(ADMIN_ROUTES.order(order.id))}
                   >
                     <TableCell>
                       <span className="font-medium text-primary">

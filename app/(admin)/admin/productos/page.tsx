@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Products } from '@/components/admin/products/Products';
 import { ProductCreate } from '@/components/admin/products/ProductCreate';
 import { Button } from '@/components/ui/button';
@@ -50,6 +50,7 @@ import ProductController from '@/lib/ProductController';
 import { Category } from '@/interfaces/Products';
 import { cn, generateSlug } from "@/lib/utils";
 
+import { getErrorMessage } from '@/lib/ApiErrors';
 const PRICE_RANGES = [
   { id: 'all', label: 'Todos los precios' },
   { id: '0-100', label: 'Menos de $100' },
@@ -75,27 +76,27 @@ export default function AdminProductosPage() {
   const [isDeletingCategory, setIsDeletingCategory] = useState(false);
 
   // Cargar categorías al montar el componente
+
+  const fetchCategories = useCallback(
+    () =>
+      (async () => {
+        setIsLoadingCategories(true);
+        const response = await ProductController.getCategories({ limit: 100 });
+        setCategories(response.data.categories);
+      })()
+        .catch((error) => {
+          console.error('Error al cargar categorías:', error);
+          toast.error('Error al cargar las categorías');
+        })
+        .finally(() => {
+          setIsLoadingCategories(false);
+        }),
+    [],
+  );
+
   useEffect(() => {
-    fetchCategories();
-  }, []);
-
-  const fetchCategories = async () => {
-    setIsLoadingCategories(true);
-    try {
-      const response = await ProductController.getCategories({ limit: 100 });
-      setCategories(response.data.categories);
-    } catch (error) {
-      console.error('Error al cargar categorías:', error);
-      toast.error('Error al cargar las categorías');
-    } finally {
-      setIsLoadingCategories(false);
-    }
-  };
-
-  const handleCategoryChange = (categoryId: string) => {
-    const id = categoryId === '0' ? undefined : parseInt(categoryId);
-    setSelectedCategory(id);
-  };
+    void fetchCategories();
+  }, [fetchCategories]);
 
   const handlePriceRangeChange = (rangeId: string) => {
     setSelectedPriceRange(rangeId);
@@ -140,22 +141,10 @@ export default function AdminProductosPage() {
       
       // Recargar lista de categorías
       fetchCategories();
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error al agregar categoría:', error);
       
-      let errorMessage = 'Error al agregar la categoría';
-      
-      if (error.response?.data?.message) {
-        errorMessage = error.response.data.message;
-      } else if (error.response?.data?.detail) {
-        const errorDetail = error.response.data.detail;
-        if (typeof errorDetail === 'object' && errorDetail.message) {
-          errorMessage = errorDetail.message;
-        } else if (typeof errorDetail === 'string') {
-          errorMessage = errorDetail;
-        }
-      }
-      
+      const errorMessage = getErrorMessage(error, 'Error al agregar la categoría');
       toast.error(errorMessage);
     } finally {
       setIsAddingCategory(false);
@@ -177,22 +166,10 @@ export default function AdminProductosPage() {
       
       // Recargar lista de categorías
       fetchCategories();
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error al eliminar categoría:', error);
       
-      let errorMessage = 'Error al eliminar la categoría';
-      
-      if (error.response?.data?.message) {
-        errorMessage = error.response.data.message;
-      } else if (error.response?.data?.detail) {
-        const errorDetail = error.response.data.detail;
-        if (typeof errorDetail === 'object' && errorDetail.message) {
-          errorMessage = errorDetail.message;
-        } else if (typeof errorDetail === 'string') {
-          errorMessage = errorDetail;
-        }
-      }
-      
+      const errorMessage = getErrorMessage(error, 'Error al eliminar la categoría');
       toast.error(errorMessage);
     } finally {
       setIsDeletingCategory(false);

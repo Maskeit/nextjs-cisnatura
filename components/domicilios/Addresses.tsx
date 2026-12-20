@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Address } from '@/interfaces/Address';
 import { RadioGroup } from '@/components/ui/radio-group';
 import { Separator } from '@/components/ui/separator';
@@ -10,6 +10,7 @@ import AddressController from '@/lib/AddressController';
 import AddressCard from './AddressCard';
 import AddressForm from './AddressForm';
 import { toast } from 'sonner';
+import { getErrorMessage, isAuthError } from '@/lib/ApiErrors';
 
 interface AddressesProps {
   onAddressSelect: (addressId: number) => void;
@@ -23,40 +24,47 @@ export default function Addresses({ onAddressSelect, selectedAddressId }: Addres
   const [maxAddresses, setMaxAddresses] = useState(3);
   const [selectedAddress, setSelectedAddress] = useState<number | undefined>(selectedAddressId);
 
+  // Refs para usar los valores actuales sin volver a pedir las direcciones cuando cambian
+  const selectedAddressRef = useRef(selectedAddress);
+  const onAddressSelectRef = useRef(onAddressSelect);
   useEffect(() => {
-    fetchAddresses();
-  }, []);
+    selectedAddressRef.current = selectedAddress;
+    onAddressSelectRef.current = onAddressSelect;
+  });
 
-  const fetchAddresses = async () => {
-    setIsLoading(true);
-    try {
-      const response = await AddressController.getAddresses();
-      if (response.success) {
-        setAddresses(response.data.addresses);
-        setTotal(response.data.total);
-        setMaxAddresses(response.data.max_addresses);
-        
-        // Si hay una dirección predeterminada y no hay selección, usarla
-        if (!selectedAddress && response.data.addresses.length > 0) {
-          const defaultAddr = response.data.addresses.find(addr => addr.is_default);
-          if (defaultAddr) {
-            setSelectedAddress(defaultAddr.id);
-            onAddressSelect(defaultAddr.id);
+  const fetchAddresses = useCallback(
+    () =>
+      AddressController.getAddresses()
+        .then((response) => {
+          if (!response.success) return;
+          setAddresses(response.data.addresses);
+          setTotal(response.data.total);
+          setMaxAddresses(response.data.max_addresses);
+
+          // Si hay una dirección predeterminada y no hay selección, usarla
+          if (!selectedAddressRef.current && response.data.addresses.length > 0) {
+            const defaultAddr = response.data.addresses.find(addr => addr.is_default);
+            if (defaultAddr) {
+              setSelectedAddress(defaultAddr.id);
+              onAddressSelectRef.current(defaultAddr.id);
+            }
           }
-        }
-      }
-    } catch (error: any) {
-      console.error('Error al cargar direcciones:', error);
-      
-      if (error.response?.status === 401) {
-        toast.error('Debes iniciar sesión para ver tus direcciones');
-      } else {
-        toast.error('Error al cargar las direcciones');
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  };
+        })
+        .catch((error) => {
+          console.error('Error al cargar direcciones:', error);
+          toast.error(
+            isAuthError(error)
+              ? 'Debes iniciar sesión para ver tus direcciones'
+              : getErrorMessage(error, 'Error al cargar las direcciones'),
+          );
+        })
+        .finally(() => setIsLoading(false)),
+    [],
+  );
+
+  useEffect(() => {
+    void fetchAddresses();
+  }, [fetchAddresses]);
 
   const handleAddressSelect = (addressId: number) => {
     setSelectedAddress(addressId);

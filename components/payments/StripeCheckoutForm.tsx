@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, AlertCircle, CheckCircle, ArrowLeft } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -35,40 +35,39 @@ export default function StripeCheckoutForm({
   const router = useRouter();
   const { createCheckout, isLoading, error } = useStripeCheckout();
   const [redirecting, setRedirecting] = useState(false);
+  // Evita crear dos sesiones de Stripe (StrictMode monta los efectos dos veces en dev)
+  const startedRef = useRef(false);
+
+  const handleCreateCheckout = useCallback(async () => {
+    const result = await createCheckout({
+      // Solo los productos físicos requieren dirección (el backend responde ADDRESS_REQUIRED)
+      address_id: addressId,
+      payment_method: "stripe",
+      shipping_cost: shippingCost,
+      notes: notes || undefined,
+    });
+
+    const url = result.session?.url;
+    if (url) {
+      setRedirecting(true);
+      toast.success("Redirigiendo a Stripe...");
+      // Un momento para que el usuario vea el mensaje
+      setTimeout(() => {
+        window.location.href = url;
+      }, 500);
+      return;
+    }
+
+    const message = result.error ?? "No se recibió la URL de pago de Stripe";
+    toast.error(message);
+    onError?.(message);
+  }, [createCheckout, addressId, shippingCost, notes, onError]);
 
   useEffect(() => {
-    // Crear checkout session automáticamente al montar
-    handleCreateCheckout();
-  }, []);
-
-  const handleCreateCheckout = async () => {
-    try {
-      const session = await createCheckout({
-        address_id: addressId,
-        payment_method: "stripe",
-        shipping_cost: shippingCost,
-        notes: notes || undefined,
-      });
-
-      if (session?.url) {
-        // Redirigir a Stripe Checkout
-        setRedirecting(true);
-        toast.success("Redirigiendo a Stripe...");
-        
-        // Esperar un momento para que el usuario vea el mensaje
-        setTimeout(() => {
-          window.location.href = session.url!;
-        }, 500);
-      } else if (error) {
-        onError?.(error);
-      }
-    } catch (err: any) {
-      console.error("Error creating checkout:", err);
-      const errorMessage = err.message || "Error al crear la sesión de checkout";
-      onError?.(errorMessage);
-      toast.error(errorMessage);
-    }
-  };
+    if (startedRef.current) return;
+    startedRef.current = true;
+    void handleCreateCheckout();
+  }, [handleCreateCheckout]);
 
   if (isLoading || redirecting) {
     return (

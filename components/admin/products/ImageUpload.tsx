@@ -16,6 +16,7 @@ import { toast } from 'sonner';
 import ProductController from '@/lib/ProductController';
 import Image from 'next/image';
 
+import { getErrorMessage } from '@/lib/ApiErrors';
 interface ImageUploadProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -107,7 +108,7 @@ export const ImageUpload = ({
         selectedFile,
         (progressEvent) => {
           const progress = Math.round(
-            (progressEvent.loaded * 100) / progressEvent.total
+            (progressEvent.loaded * 100) / (progressEvent.total || progressEvent.loaded || 1)
           );
           setUploadProgress(progress);
         }
@@ -116,10 +117,10 @@ export const ImageUpload = ({
       toast.success('Imagen subida correctamente');
       onImageUploaded(response.data.file_url);
       handleClose();
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error al subir imagen:', error);
       const errorMessage =
-        error.response?.data?.message || 'Error al subir la imagen';
+        getErrorMessage(error, 'Error al subir la imagen');
       toast.error(errorMessage);
     } finally {
       setIsUploading(false);

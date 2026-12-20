@@ -1,6 +1,6 @@
 "use client"
 
-import { use, useEffect, useState } from 'react';
+import { use, useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import OrdersController from '@/lib/OrdersController';
@@ -32,12 +32,13 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Separator } from '@/components/ui/separator';
 import { toast } from 'sonner';
+import { getErrorCode, getErrorMessage, getErrorStatus, isAuthError } from '@/lib/ApiErrors';
+import { loginPath } from '@/lib/Hosts';
 import {
   ArrowLeft,
   Package,
   Calendar,
   CreditCard,
-  MapPin,
   DollarSign,
   FileText,
   Truck,
@@ -60,42 +61,37 @@ export default function OrderDetailContent({ params }: OrderDetailContentProps) 
   const [isLoading, setIsLoading] = useState(true);
   const [isCancelling, setIsCancelling] = useState(false);
 
+  const orderId = Number(resolvedParams.id);
+
+  const loadOrderDetail = useCallback(
+    () =>
+      OrdersController.getOrderById(orderId)
+        .then(setOrder)
+        .catch((error) => {
+          console.error('Error al cargar orden:', error);
+          // En 401 el interceptor renueva la sesión o redirige a /login
+          if (isAuthError(error)) return;
+          const status = getErrorStatus(error);
+          toast.error(getErrorMessage(error, 'Error al cargar el detalle de la orden'));
+          if (status === 404 || status === 403) {
+            router.push('/perfil/mis-ordenes');
+          }
+        })
+        .finally(() => setIsLoading(false)),
+    [orderId, router],
+  );
+
   useEffect(() => {
-    if (!authLoading && !isAuthenticated) {
+    if (authLoading) return;
+
+    if (!isAuthenticated) {
       toast.info('Inicia sesión para ver el detalle de la orden');
-      router.push('/login');
+      router.push(loginPath(`/perfil/mis-ordenes/${orderId}`));
       return;
     }
 
-    if (isAuthenticated) {
-      loadOrderDetail();
-    }
-  }, [isAuthenticated, authLoading, resolvedParams.id]);
-
-  const loadOrderDetail = async () => {
-    setIsLoading(true);
-    try {
-      const orderData = await OrdersController.getOrderById(Number(resolvedParams.id));
-      setOrder(orderData);
-    } catch (error: any) {
-      console.error('Error al cargar orden:', error);
-      
-      if (error.response?.status === 401) {
-        toast.error('Sesión expirada');
-        router.push('/login');
-      } else if (error.response?.status === 404) {
-        toast.error('Orden no encontrada');
-        router.push('/perfil/mis-ordenes');
-      } else if (error.response?.status === 403) {
-        toast.error('No tienes permisos para ver esta orden');
-        router.push('/perfil/mis-ordenes');
-      } else {
-        toast.error('Error al cargar el detalle de la orden');
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  };
+    void loadOrderDetail();
+  }, [isAuthenticated, authLoading, orderId, router, loadOrderDetail]);
 
   const handleCancelOrder = async () => {
     if (!order) return;
@@ -105,13 +101,12 @@ export default function OrderDetailContent({ params }: OrderDetailContentProps) 
       await OrdersController.cancelOrder(order.id);
       toast.success('Orden cancelada exitosamente. El stock ha sido restaurado.');
       await loadOrderDetail();
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error al cancelar orden:', error);
-      
-      if (error.response?.data?.error === 'CANNOT_CANCEL_ORDER') {
+      if (getErrorCode(error) === 'CANNOT_CANCEL_ORDER') {
         toast.error('No puedes cancelar esta orden. Solo las órdenes pendientes o en espera de pago pueden cancelarse.');
       } else {
-        toast.error('Error al cancelar la orden');
+        toast.error(getErrorMessage(error, 'Error al cancelar la orden'));
       }
     } finally {
       setIsCancelling(false);

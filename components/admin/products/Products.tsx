@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import ProductCard from '@/components/admin/products/ProductCard';
 import { Product } from '@/interfaces/Products';
 import ProductController from '@/lib/ProductController';
@@ -31,50 +31,54 @@ export const Products = ({
   const [totalPages, setTotalPages] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
 
-  const fetchProducts = async (page: number) => {
-    setIsLoading(true);
-    try {
-      // Obtener min/max del rango de precios
-      let minPrice: number | undefined;
-      let maxPrice: number | undefined;
+  const fetchProducts = useCallback(
+    () =>
+      (async () => {
+        setIsLoading(true);
+        // Obtener min/max del rango de precios
+        let minPrice: number | undefined;
+        let maxPrice: number | undefined;
       
-      if (selectedPriceRange === '0-100') {
-        minPrice = 0;
-        maxPrice = 100;
-      } else if (selectedPriceRange === '100-300') {
-        minPrice = 100;
-        maxPrice = 300;
-      } else if (selectedPriceRange === '300-500') {
-        minPrice = 300;
-        maxPrice = 500;
-      } else if (selectedPriceRange === '500+') {
-        minPrice = 500;
-        maxPrice = undefined;
-      }
+        if (selectedPriceRange === '0-100') {
+          minPrice = 0;
+          maxPrice = 100;
+        } else if (selectedPriceRange === '100-300') {
+          minPrice = 100;
+          maxPrice = 300;
+        } else if (selectedPriceRange === '300-500') {
+          minPrice = 300;
+          maxPrice = 500;
+        } else if (selectedPriceRange === '500+') {
+          minPrice = 500;
+          maxPrice = undefined;
+        }
       
-      const response = await ProductController.adminListAll({
-        page,
-        limit: 20,
-        category_id: selectedCategory,
-        min_price: minPrice,
-        max_price: maxPrice,
-      });
+        const response = await ProductController.adminListAll({
+          page: currentPage,
+          limit: 20,
+          category_id: selectedCategory,
+          min_price: minPrice,
+          max_price: maxPrice,
+        });
       
-      setProducts(response.data.products);
-      setTotalPages(response.data.pagination.total_pages);
-    } catch (error) {
-      console.error('Error al cargar productos:', error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+        setProducts(response.data.products);
+        setTotalPages(response.data.pagination.total_pages);
+      })()
+        .catch((error) => {
+          console.error('Error al cargar productos:', error);
+        })
+        .finally(() => {
+          setIsLoading(false);
+        }),
+    [currentPage, selectedCategory, selectedPriceRange],
+  );
 
   useEffect(() => {
-    fetchProducts(currentPage);
-  }, [currentPage, selectedCategory, selectedPriceRange]);
+    void fetchProducts();
+  }, [fetchProducts]);
 
   const handleProductUpdated = () => {
-    fetchProducts(currentPage);
+    fetchProducts();
   };
 
   const handlePageChange = (page: number) => {

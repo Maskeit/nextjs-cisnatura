@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm, useFieldArray } from "react-hook-form";
+import { useForm, useFieldArray, type Resolver, type UseFormReturn } from "react-hook-form";
 import { z } from "zod";
 import {
   Dialog,
@@ -34,7 +34,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, Trash2, Plus, X, ImageIcon, GripVertical, FileText, Download } from "lucide-react";
+import { Loader2, Trash2, Plus, X, ImageIcon, FileText, Download } from "lucide-react";
 import { toast } from "sonner";
 import Image from "next/image";
 import { FileUpload } from "./FileUpload";
@@ -60,6 +60,7 @@ import {
 
 import { PhaseCard } from "@/components/admin/protocols/ProtocolPhaseCard";
 
+import { getErrorMessage } from '@/lib/ApiErrors';
 const protocolSchema = z.object({
   name: z.string().min(2, "El nombre debe tener al menos 2 caracteres"),
   description: z
@@ -123,7 +124,7 @@ export const ProtocolEditDialog = ({
   const [fileUploadForResource, setFileUploadForResource] = useState(false);
   const [pendingResourceUrl, setPendingResourceUrl] = useState<string | null>(null);
 
-  const getDefaults = () => ({
+  const getDefaults = useCallback(() => ({
     name: protocol.name,
     description: protocol.description,
     long_description: protocol.long_description || "",
@@ -134,15 +135,15 @@ export const ProtocolEditDialog = ({
     version: protocol.version || "1.0",
     estimated_duration_hours: protocol.estimated_duration_hours ?? undefined,
     is_featured: protocol.is_featured,
-  });
+  }), [protocol]);
 
   const form = useForm<ProtocolFormValues>({
-    resolver: zodResolver(protocolSchema) as any,
+    resolver: zodResolver(protocolSchema) as Resolver<ProtocolFormValues>,
     defaultValues: getDefaults(),
   });
 
   const phaseForm = useForm<PhaseFormValues>({
-    resolver: zodResolver(phaseSchema) as any,
+    resolver: zodResolver(phaseSchema) as Resolver<PhaseFormValues>,
     defaultValues: {
       title: "",
       slug: "",
@@ -155,25 +156,38 @@ export const ProtocolEditDialog = ({
     },
   });
 
-  // Reset form + load data when dialog opens
-  useEffect(() => {
-    if (open) {
-      form.reset(getDefaults());
+  // Limpia el estado local cada vez que se abre el diálogo (ajuste en render, sin efecto)
+  const openedFor = open ? protocol : null;
+  const [lastOpenedFor, setLastOpenedFor] = useState<Protocol | null>(null);
+  if (openedFor !== lastOpenedFor) {
+    setLastOpenedFor(openedFor);
+    if (openedFor) {
       setPendingImageUrl(null);
       setSelectedProduct("");
-      const fetchData = async () => {
-        try {
-          const [productsRes, categoriesRes] = await Promise.all([
-            AdminConfigController.getProductsForDrop(),
-            ProtocolController.adminListCategories(),
-          ]);
-          setProducts(productsRes.products);
-          setCategories(categoriesRes);
-        } catch {}
-      };
-      fetchData();
     }
-  }, [open, protocol]);
+  }
+
+  // Resetea el formulario y carga catálogos al abrir
+  useEffect(() => {
+    if (!open) return;
+    form.reset(getDefaults());
+    let ignore = false;
+    Promise.all([
+      AdminConfigController.getProductsForDrop(),
+      ProtocolController.adminListCategories(),
+    ])
+      .then(([productsRes, categoriesRes]) => {
+        if (ignore) return;
+        setProducts(productsRes.products);
+        setCategories(categoriesRes);
+      })
+      .catch((error) => {
+        if (!ignore) toast.error(getErrorMessage(error, "Error al cargar datos"));
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [open, form, getDefaults]);
 
   const onSubmit = async (values: ProtocolFormValues) => {
     setIsLoading(true);
@@ -195,11 +209,9 @@ export const ProtocolEditDialog = ({
       toast.success("Protocolo actualizado");
       onProtocolUpdated?.();
       onOpenChange(false);
-    } catch (error: any) {
+    } catch (error) {
       const msg =
-        error.response?.data?.detail?.message ||
-        error.response?.data?.message ||
-        "Error al actualizar";
+        getErrorMessage(error, "Error al actualizar");
       toast.error(msg);
     } finally {
       setIsLoading(false);
@@ -218,11 +230,9 @@ export const ProtocolEditDialog = ({
       }
       onProtocolUpdated?.();
       onOpenChange(false);
-    } catch (error: any) {
+    } catch (error) {
       const msg =
-        error.response?.data?.detail?.message ||
-        error.response?.data?.message ||
-        "Error al cambiar estado";
+        getErrorMessage(error, "Error al cambiar estado");
       toast.error(msg);
     } finally {
       setIsPublishing(false);
@@ -236,8 +246,8 @@ export const ProtocolEditDialog = ({
       toast.success("Protocolo eliminado");
       onProtocolUpdated?.();
       onOpenChange(false);
-    } catch (error: any) {
-      const msg = error.response?.data?.message || "Error al eliminar";
+    } catch (error) {
+      const msg = getErrorMessage(error, "Error al eliminar");
       toast.error(msg);
     } finally {
       setIsDeleting(false);
@@ -290,11 +300,9 @@ export const ProtocolEditDialog = ({
       setPendingResourceUrl(null);
       setIsAddingPhase(false);
       onProtocolUpdated?.();
-    } catch (error: any) {
+    } catch (error) {
       const msg =
-        error.response?.data?.detail?.message ||
-        error.response?.data?.message ||
-        "Error al crear la fase";
+        getErrorMessage(error, "Error al crear la fase");
       toast.error(msg);
     } finally {
       setIsCreatingPhase(false);
@@ -850,7 +858,6 @@ export const ProtocolEditDialog = ({
                       {/* ====== RECURSOS ====== */}
                       <PhaseResourcesSectionEdit
                         form={phaseForm}
-                        fileUploadOpen={fileUploadForResource}
                         setFileUploadOpen={setFileUploadForResource}
                         pendingResourceUrl={pendingResourceUrl}
                         setPendingResourceUrl={setPendingResourceUrl}
@@ -981,8 +988,7 @@ export const ProtocolEditDialog = ({
 // ==================== COMPONENTE: Sección de Recursos para Edit ====================
 
 interface PhaseResourcesSectionEditProps {
-  form: any;
-  fileUploadOpen: boolean;
+  form: UseFormReturn<PhaseFormValues>;
   setFileUploadOpen: (open: boolean) => void;
   pendingResourceUrl: string | null;
   setPendingResourceUrl: (url: string | null) => void;
@@ -990,7 +996,6 @@ interface PhaseResourcesSectionEditProps {
 
 const PhaseResourcesSectionEdit = ({
   form,
-  fileUploadOpen,
   setFileUploadOpen,
   pendingResourceUrl,
   setPendingResourceUrl,
@@ -1005,12 +1010,12 @@ const PhaseResourcesSectionEdit = ({
   const [newResourceType, setNewResourceType] = useState<"image" | "pdf" | "video" | "link" | "download">("pdf");
   const [newResourceUrl, setNewResourceUrl] = useState("");
 
-  // Auto-populate URL field when a file upload completes
-  useEffect(() => {
-    if (pendingResourceUrl) {
-      setNewResourceUrl(pendingResourceUrl);
-    }
-  }, [pendingResourceUrl]);
+  // Auto-completa la URL cuando termina una subida (ajuste en render, sin efecto)
+  const [prevPendingUrl, setPrevPendingUrl] = useState(pendingResourceUrl);
+  if (pendingResourceUrl !== prevPendingUrl) {
+    setPrevPendingUrl(pendingResourceUrl);
+    if (pendingResourceUrl) setNewResourceUrl(pendingResourceUrl);
+  }
 
   const handleAddResource = () => {
     const effectiveUrl = newResourceUrl || pendingResourceUrl || "";
@@ -1055,7 +1060,7 @@ const PhaseResourcesSectionEdit = ({
       {/* Lista de recursos existentes */}
       {resourceFields.length > 0 && (
         <div className="space-y-2 bg-muted/30 p-2 rounded border border-dashed">
-          {resourceFields.map((resource: any, rIndex) => (
+          {resourceFields.map((resource, rIndex) => (
             <div
               key={resource.id}
               className="flex items-center justify-between bg-background p-2 rounded border text-xs"

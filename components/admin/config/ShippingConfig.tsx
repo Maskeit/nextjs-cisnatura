@@ -19,6 +19,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { X } from 'lucide-react';
 
+import { getErrorMessage } from '@/lib/ApiErrors';
 interface Category {
   id: number;
   name: string;
@@ -58,12 +59,19 @@ export function ShippingConfig({ settings, onUpdate }: ShippingConfigProps) {
     loadCategories();
   }, []);
 
-  // Sincronizar con cambios externos
-  useEffect(() => {
+  // Sincronizar con cambios externos durante el render (sin efecto ni render extra)
+  const syncKey = JSON.stringify([
+    settings.shipping_price,
+    settings.free_shipping_threshold,
+    settings.categories_no_shipping,
+  ]);
+  const [syncedKey, setSyncedKey] = useState(syncKey);
+  if (syncedKey !== syncKey) {
+    setSyncedKey(syncKey);
     setShippingPrice(settings.shipping_price.toString());
     setFreeThreshold(settings.free_shipping_threshold?.toString() || '');
     setCategoriesNoShipping(settings.categories_no_shipping || []);
-  }, [settings.shipping_price, settings.free_shipping_threshold, settings.categories_no_shipping]);
+  }
 
   const handleAddCategory = () => {
     if (!selectedCategory) return;
@@ -115,9 +123,9 @@ export function ShippingConfig({ settings, onUpdate }: ShippingConfigProps) {
       onUpdate(refreshed);
       
       toast.success('✅ Configuración de envío actualizada');
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error updating shipping:', error);
-      toast.error(error.response?.data?.message || 'Error al actualizar configuración de envío');
+      toast.error(getErrorMessage(error, 'Error al actualizar configuración de envío'));
     } finally {
       setIsLoading(false);
     }

@@ -14,6 +14,7 @@ import { Loader2, MapPin, Package, CreditCard, AlertCircle, ArrowLeft } from 'lu
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { toast } from 'sonner';
 import CartController from '@/lib/CartController';
+import { getErrorMessage } from '@/lib/ApiErrors';
 import AddressController from '@/lib/AddressController';
 import PaymentController from '@/lib/PaymentController';
 import { Cart, ShippingCalculation } from '@/interfaces/Cart';
@@ -34,6 +35,21 @@ const StripeCheckoutForm = dynamic(
   }
 );
 
+/** Carrito + dirección elegida en /domicilio (guardada en localStorage). */
+async function loadCheckoutData(): Promise<{ cart: Cart; address: Address } | { error: string }> {
+  const selectedAddressId = Number(localStorage.getItem('selected_address_id'));
+  if (!selectedAddressId) return { error: 'No se ha seleccionado una dirección de envío' };
+
+  const [cartResponse, addressResponse] = await Promise.all([
+    CartController.getCart(),
+    AddressController.getAddressById(selectedAddressId),
+  ]);
+
+  if (!cartResponse.success || !cartResponse.data.items.length) return { error: 'Tu carrito está vacío' };
+  if (!addressResponse.success) return { error: 'No se pudo cargar la dirección de envío' };
+  return { cart: cartResponse.data, address: addressResponse.data };
+}
+
 export default function OrderSummary() {
   const router = useRouter();
   const [cart, setCart] = useState<Cart | null>(null);
@@ -46,57 +62,37 @@ export default function OrderSummary() {
   const [paymentMethod, setPaymentMethod] = useState<PaymentProvider>('stripe');
   const [showCheckout, setShowCheckout] = useState(false);
 
+  // isLoading empieza en true; el estado se actualiza en callbacks de la promesa
   useEffect(() => {
-    loadData();
-  }, []);
+    let ignore = false;
 
-  const loadData = async () => {
-    try {
-      setIsLoading(true);
-      setError(null);
-
-      // Obtener ID de dirección seleccionada del localStorage
-      const selectedAddressId = localStorage.getItem('selected_address_id');
-      
-      if (!selectedAddressId) {
-        setError('No se ha seleccionado una dirección de envío');
-        return;
-      }
-
-      // Cargar carrito y dirección en paralelo
-      const [cartResponse, addressResponse] = await Promise.all([
-        CartController.getCart(),
-        AddressController.getAddressById(parseInt(selectedAddressId))
-      ]);
-
-      if (!cartResponse.success || !cartResponse.data.items.length) {
-        setError('Tu carrito está vacío');
-        return;
-      }
-
-      if (!addressResponse.success) {
-        setError('No se pudo cargar la dirección de envío');
-        return;
-      }
-
-      setCart(cartResponse.data);
-      setAddress(addressResponse.data);
-
-      // Usar shipping_cost que ya viene calculado del backend con categorías
-      setShippingCalc({
-        shipping_price: cartResponse.data.shipping_cost,
-        order_total: cartResponse.data.total_amount,
-        free_shipping_threshold: cartResponse.data.shipping_info?.threshold || null,
-        remaining_for_free_shipping: null,
+    loadCheckoutData()
+      .then((result) => {
+        if (ignore) return;
+        if ('error' in result) {
+          setError(result.error);
+          return;
+        }
+        setCart(result.cart);
+        setAddress(result.address);
+        // shipping_cost ya viene calculado del backend (incluye categorías sin envío)
+        setShippingCalc({
+          shipping_price: result.cart.shipping_cost,
+          order_total: result.cart.total_amount,
+          free_shipping_threshold: result.cart.shipping_info?.threshold || null,
+          remaining_for_free_shipping: null,
+        });
+      })
+      .catch((err) => {
+        console.error('Error al cargar datos:', err);
+        if (!ignore) setError(getErrorMessage(err, 'Error al cargar los datos'));
+      })
+      .finally(() => {
+        if (!ignore) setIsLoading(false);
       });
 
-    } catch (err: any) {
-      console.error('Error al cargar datos:', err);
-      setError(err.response?.data?.message || 'Error al cargar los datos');
-    } finally {
-      setIsLoading(false);
-    }
-  };
+    return () => { ignore = true; };
+  }, []);
 
   const handleProceedToPayment = () => {
     if (!address) {
@@ -167,8 +163,8 @@ export default function OrderSummary() {
           addressId={address.id}
           shippingCost={shippingCost}
           onError={(error) => {
+            // StripeCheckoutForm ya mostró el mensaje con toast
             console.error('Error en checkout:', error);
-            toast.error('Error al cargar el checkout. Por favor intenta nuevamente.');
             setShowCheckout(false);
           }}
         />

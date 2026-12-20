@@ -1,11 +1,10 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import OrdersController from '@/lib/OrdersController';
 import { formatDateTime } from '@/lib/dateUtils';
 import type { OrderSummary } from '@/interfaces/Orders';
-import { OrderStatus } from '@/interfaces/Orders';
 import {
   Table,
   TableBody,
@@ -26,10 +25,9 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { toast } from 'sonner';
+import { getErrorMessage, isAuthError } from '@/lib/ApiErrors';
 import {
-  Package,
   Eye,
-  XCircle,
   ChevronLeft,
   ChevronRight,
   RefreshCw,
@@ -54,31 +52,38 @@ export default function OrdersTable({ initialPage = 1, initialLimit = 10 }: Orde
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
 
-  useEffect(() => {
-    loadOrders();
-  }, [currentPage, limit]);
+  const loadOrders = useCallback(
+    () =>
+      OrdersController.getOrders({ skip: (currentPage - 1) * limit, limit })
+        .then((response) => {
+          setOrders(response.orders);
+          setTotal(response.total);
+          setTotalPages(Math.ceil(response.total / limit));
+        })
+        .catch((error) => {
+          console.error('Error al cargar órdenes:', error);
+          // En 401 el interceptor renueva la sesión o redirige a /login
+          if (!isAuthError(error)) toast.error(getErrorMessage(error, 'Error al cargar tus órdenes'));
+        })
+        .finally(() => setIsLoading(false)),
+    [currentPage, limit],
+  );
 
-  const loadOrders = async () => {
+  useEffect(() => {
+    void loadOrders();
+  }, [loadOrders]);
+
+  // El spinner se activa en el evento, no dentro del efecto
+  const changePage = (page: number) => {
     setIsLoading(true);
-    try {
-      const skip = (currentPage - 1) * limit;
-      const response = await OrdersController.getOrders({ skip, limit });
-      
-      setOrders(response.orders);
-      setTotal(response.total);
-      setTotalPages(Math.ceil(response.total / limit));
-    } catch (error: any) {
-      console.error('Error al cargar órdenes:', error);
-      
-      if (error.response?.status === 401) {
-        toast.error('Sesión expirada');
-        router.push('/login');
-      } else {
-        toast.error('Error al cargar tus órdenes');
-      }
-    } finally {
-      setIsLoading(false);
-    }
+    setCurrentPage(page);
+  };
+
+  const changeLimit = (value: number) => {
+    if (value === limit) return;
+    setIsLoading(true);
+    setLimit(value);
+    setCurrentPage(1);
   };
 
   const handleRefresh = async () => {
@@ -107,7 +112,7 @@ export default function OrdersTable({ initialPage = 1, initialLimit = 10 }: Orde
           )}
         </div>
         <div className="flex items-center gap-2">
-          <Select value={limit.toString()} onValueChange={(val) => setLimit(Number(val))}>
+          <Select value={limit.toString()} onValueChange={(val) => changeLimit(Number(val))}>
             <SelectTrigger className="w-[140px]">
               <SelectValue />
             </SelectTrigger>
@@ -232,7 +237,7 @@ export default function OrdersTable({ initialPage = 1, initialLimit = 10 }: Orde
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setCurrentPage(currentPage - 1)}
+              onClick={() => changePage(currentPage - 1)}
               disabled={!hasPrev || isLoading}
             >
               <ChevronLeft className="h-4 w-4 mr-1" />
@@ -241,7 +246,7 @@ export default function OrdersTable({ initialPage = 1, initialLimit = 10 }: Orde
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setCurrentPage(currentPage + 1)}
+              onClick={() => changePage(currentPage + 1)}
               disabled={!hasNext || isLoading}
             >
               Siguiente

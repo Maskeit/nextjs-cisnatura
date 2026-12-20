@@ -29,8 +29,9 @@ import { toast } from 'sonner';
 import { format, parseISO, isBefore, isAfter } from 'date-fns';
 import { es } from 'date-fns/locale';
 import AdminConfigController from '@/lib/AdminConfigController';
-import { AdminSettings } from '@/interfaces/AdminConfig';
+import type { AdminSettings, SeasonalOffer } from '@/interfaces/AdminConfig';
 
+import { getErrorMessage } from '@/lib/ApiErrors';
 interface SeasonalOffersProps {
   settings: AdminSettings;
   onUpdate: (settings: AdminSettings) => void;
@@ -96,9 +97,9 @@ export function SeasonalOffers({ settings, onUpdate }: SeasonalOffersProps) {
       
       resetForm();
       toast.success('✅ Oferta temporal creada');
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error creating seasonal offer:', error);
-      toast.error(error.response?.data?.message || 'Error al crear oferta temporal');
+      toast.error(getErrorMessage(error, 'Error al crear oferta temporal'));
     } finally {
       setIsLoading(false);
     }
@@ -117,15 +118,15 @@ export function SeasonalOffers({ settings, onUpdate }: SeasonalOffersProps) {
       
       toast.success('✅ Oferta temporal eliminada');
       setDeleteDialog({ open: false, name: null });
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error deleting seasonal offer:', error);
-      toast.error(error.response?.data?.message || 'Error al eliminar oferta');
+      toast.error(getErrorMessage(error, 'Error al eliminar oferta'));
     } finally {
       setIsLoading(false);
     }
   };
 
-  const getOfferStatus = (offer: any) => {
+  const getOfferStatus = (offer: SeasonalOffer) => {
     const now = new Date();
     const start = parseISO(offer.start_date);
     const end = parseISO(offer.end_date);

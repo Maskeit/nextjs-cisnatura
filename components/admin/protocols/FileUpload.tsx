@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import ProtocolController from "@/lib/ProtocolController";
 import Image from "next/image";
 
+import { getErrorMessage } from '@/lib/ApiErrors';
 interface FileUploadProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -44,15 +45,15 @@ export const FileUpload = ({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isPdf, setIsPdf] = useState(false);
 
-  const allowedTypes = accept === "any" ? [...IMAGE_TYPES, ...PDF_TYPES] : IMAGE_TYPES;
-  const maxSize = accept === "any" ? 10 * 1024 * 1024 : 5 * 1024 * 1024;
   const acceptAttr = accept === "any" ? ANY_ACCEPT : IMAGE_ACCEPT;
   const description =
     accept === "any"
       ? "Arrastra y suelta un archivo aquí. Imágenes (máx 5MB) o PDFs (máx 10MB)."
       : "Arrastra y suelta una imagen aquí. Máximo 5MB.";
 
-  const validateFile = (file: File): boolean => {
+  const validateFile = useCallback((file: File): boolean => {
+    const allowedTypes = accept === "any" ? [...IMAGE_TYPES, ...PDF_TYPES] : IMAGE_TYPES;
+    const maxSize = accept === "any" ? 10 * 1024 * 1024 : 5 * 1024 * 1024;
     if (!allowedTypes.includes(file.type)) {
       const allowed = accept === "any" ? "JPG, PNG, WebP o PDF" : "JPG, PNG o WebP";
       toast.error(`Solo se permiten archivos ${allowed}`);
@@ -63,7 +64,7 @@ export const FileUpload = ({
       return false;
     }
     return true;
-  };
+  }, [accept]);
 
   const handleFileSelect = useCallback(
     (file: File) => {
@@ -79,7 +80,7 @@ export const FileUpload = ({
         setPreviewUrl(null);
       }
     },
-    [accept]
+    [validateFile]
   );
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
@@ -116,14 +117,14 @@ export const FileUpload = ({
     setUploadProgress(0);
     try {
       const response = await ProtocolController.uploadFile(selectedFile, (ev) => {
-        const progress = Math.round((ev.loaded * 100) / ev.total);
+        const progress = Math.round((ev.loaded * 100) / (ev.total || ev.loaded || 1));
         setUploadProgress(progress);
       });
       toast.success("Archivo subido correctamente");
       onFileUploaded(response.data.file_url);
       handleClose();
-    } catch (error: any) {
-      const msg = error.response?.data?.message || "Error al subir el archivo";
+    } catch (error) {
+      const msg = getErrorMessage(error, "Error al subir el archivo");
       toast.error(msg);
     } finally {
       setIsUploading(false);
