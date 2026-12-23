@@ -2,7 +2,8 @@ name: Build frontend image
 
 on:
   push:
-    branches: [main]
+    branches: [main, staging]
+    tags: ['v*']
 
 permissions:
   contents: read
@@ -11,9 +12,25 @@ permissions:
 jobs:
   build-and-push:
     runs-on: ubuntu-latest
-    environment: VPS_HOST   # descomenta si los secrets están en ese environment
+    # staging -> environment "staging"; main y tags v* -> "VPS_HOST" (producción)
+    environment: ${{ github.ref == 'refs/heads/staging' && 'staging' || 'VPS_HOST' }}
     steps:
       - uses: actions/checkout@v4
+
+      # Sin estas variables, lib/Hosts.ts usaría los dominios de producción
+      - name: Validar variables de staging
+        if: github.ref == 'refs/heads/staging'
+        env:
+          API_URL: ${{ secrets.NEXT_PUBLIC_API_URL }}
+          SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+          ADMIN_URL: ${{ vars.NEXT_PUBLIC_ADMIN_URL }}
+        run: |
+          for name in API_URL SITE_URL ADMIN_URL; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Falta NEXT_PUBLIC_$name en el environment staging"
+              exit 1
+            fi
+          done
 
       - name: Login to GHCR
         uses: docker/login-action@v3
@@ -22,24 +39,41 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # latest solo desde main; staging nunca pisa la imagen de producción
+      - name: Image tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/maskeit/cisnatura-frontend
+          flavor: latest=false
+          tags: |
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=raw,value=staging,enable=${{ github.ref == 'refs/heads/staging' }}
+            type=ref,event=tag
+            type=sha,format=long,prefix=,enable=${{ github.ref == 'refs/heads/main' }}
+            type=sha,format=long,prefix=staging-,enable=${{ github.ref == 'refs/heads/staging' }}
+
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
           context: .
           push: true
+          # SITE_URL, ADMIN_URL y COOKIE_DOMAIN vacíos en producción = dominios por defecto
           build-args: |
             NEXT_PUBLIC_API_URL=${{ secrets.NEXT_PUBLIC_API_URL }}
+            NEXT_PUBLIC_SITE_URL=${{ vars.NEXT_PUBLIC_SITE_URL }}
+            NEXT_PUBLIC_ADMIN_URL=${{ vars.NEXT_PUBLIC_ADMIN_URL }}
+            NEXT_PUBLIC_COOKIE_DOMAIN=${{ vars.NEXT_PUBLIC_COOKIE_DOMAIN }}
             NEXT_PUBLIC_FIREBASE_API_KEY=${{ secrets.NEXT_PUBLIC_FIREBASE_API_KEY }}
             NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=${{ secrets.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN }}
             NEXT_PUBLIC_FIREBASE_PROJECT_ID=${{ secrets.NEXT_PUBLIC_FIREBASE_PROJECT_ID }}
             NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=${{ secrets.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET }}
             NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=${{ secrets.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID }}
             NEXT_PUBLIC_FIREBASE_APP_ID=${{ secrets.NEXT_PUBLIC_FIREBASE_APP_ID }}
-          tags: |
-            ghcr.io/maskeit/cisnatura-frontend:latest
-            ghcr.io/maskeit/cisnatura-frontend:${{ github.sha }}
+          tags: ${{ steps.meta.outputs.tags }}
 
       - name: Health check
+        if: github.ref == 'refs/heads/main'
         run: |
           sleep 60
           curl -sf https://cisnaturatienda.com > /dev/null
