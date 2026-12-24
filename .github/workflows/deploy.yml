@@ -12,10 +12,19 @@ permissions:
 jobs:
   build-and-push:
     runs-on: ubuntu-latest
-    # staging -> environment "staging"; main y tags v* -> "VPS_HOST" (producción)
-    environment: ${{ github.ref == 'refs/heads/staging' && 'staging' || 'VPS_HOST' }}
+    # staging -> environment "STAGING_HOST"; main y tags v* -> "VPS_HOST" (producción)
+    environment: ${{ github.ref == 'refs/heads/staging' && 'STAGING_HOST' || 'VPS_HOST' }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Validar que el tag coincida con package.json
+        if: github.ref_type == 'tag'
+        run: |
+          version="v$(node -p "require('./package.json').version")"
+          if [ "$GITHUB_REF_NAME" != "$version" ]; then
+            echo "::error::El tag $GITHUB_REF_NAME no coincide con package.json ($version)"
+            exit 1
+          fi
 
       # Sin estas variables, lib/Hosts.ts usaría los dominios de producción
       - name: Validar variables de staging
@@ -27,7 +36,7 @@ jobs:
         run: |
           for name in API_URL SITE_URL ADMIN_URL; do
             if [ -z "${!name}" ]; then
-              echo "::error::Falta NEXT_PUBLIC_$name en el environment staging"
+              echo "::error::Falta NEXT_PUBLIC_$name en el environment STAGING_HOST"
               exit 1
             fi
           done
