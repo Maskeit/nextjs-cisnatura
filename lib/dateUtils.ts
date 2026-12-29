@@ -11,11 +11,13 @@
 export function formatDate(dateString: string): string {
   try {
     const date = new Date(dateString);
+    // new Date no lanza error con fechas inválidas: devuelve NaN
+    if (Number.isNaN(date.getTime())) return dateString;
     const day = date.getDate().toString().padStart(2, '0');
     const month = (date.getMonth() + 1).toString().padStart(2, '0');
     const year = date.getFullYear();
     return `${day}/${month}/${year}`;
-  } catch (error) {
+  } catch {
     return dateString;
   }
 }
@@ -28,6 +30,8 @@ export function formatDate(dateString: string): string {
 export function formatDateLong(dateString: string): string {
   try {
     const date = new Date(dateString);
+    // new Date no lanza error con fechas inválidas: devuelve NaN
+    if (Number.isNaN(date.getTime())) return dateString;
     const months = [
       'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
       'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'
@@ -36,7 +40,7 @@ export function formatDateLong(dateString: string): string {
     const month = months[date.getMonth()];
     const year = date.getFullYear();
     return `${day} de ${month} de ${year}`;
-  } catch (error) {
+  } catch {
     return dateString;
   }
 }
@@ -49,10 +53,12 @@ export function formatDateLong(dateString: string): string {
 export function formatTime(dateString: string): string {
   try {
     const date = new Date(dateString);
+    // new Date no lanza error con fechas inválidas: devuelve NaN
+    if (Number.isNaN(date.getTime())) return dateString;
     const hours = date.getHours().toString().padStart(2, '0');
     const minutes = date.getMinutes().toString().padStart(2, '0');
     return `${hours}:${minutes}`;
-  } catch (error) {
+  } catch {
     return dateString;
   }
 }
@@ -65,7 +71,7 @@ export function formatTime(dateString: string): string {
 export function formatDateTime(dateString: string): string {
   try {
     return `${formatDate(dateString)} ${formatTime(dateString)}`;
-  } catch (error) {
+  } catch {
     return dateString;
   }
 }
@@ -78,6 +84,8 @@ export function formatDateTime(dateString: string): string {
 export function formatRelativeDate(dateString: string): string {
   try {
     const date = new Date(dateString);
+    // new Date no lanza error con fechas inválidas: devuelve NaN
+    if (Number.isNaN(date.getTime())) return dateString;
     const now = new Date();
     const diffMs = now.getTime() - date.getTime();
     const diffSec = Math.floor(diffMs / 1000);
@@ -96,7 +104,7 @@ export function formatRelativeDate(dateString: string): string {
     } else {
       return formatDate(dateString);
     }
-  } catch (error) {
+  } catch {
     return dateString;
   }
 }

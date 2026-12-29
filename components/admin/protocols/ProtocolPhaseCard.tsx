@@ -22,6 +22,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
+import { getErrorMessage } from '@/lib/ApiErrors';
 /** Tarjeta de fase editables dentro de la pestaña Fases */
 export function PhaseCard({
   phase,
@@ -85,8 +86,8 @@ export function PhaseCard({
       toast.success("Fase actualizada");
       setIsEditing(false);
       onUpdated?.();
-    } catch (error: any) {
-      const msg = error.response?.data?.message || "Error al actualizar fase";
+    } catch (error) {
+      const msg = getErrorMessage(error, "Error al actualizar fase");
       toast.error(msg);
     } finally {
       setIsSaving(false);
@@ -100,8 +101,8 @@ export function PhaseCard({
       toast.success("Fase eliminada");
       setDeleteDialogOpen(false);
       onUpdated?.();
-    } catch (error: any) {
-      const msg = error.response?.data?.message || "Error al eliminar fase";
+    } catch (error) {
+      const msg = getErrorMessage(error, "Error al eliminar fase");
       toast.error(msg);
     } finally {
       setIsDeleting(false);

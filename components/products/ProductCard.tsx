@@ -11,13 +11,11 @@ import { ShoppingCart, Loader2 } from 'lucide-react';
 import CartController from '@/lib/CartController';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import { getErrorMessage, isAuthError } from '@/lib/ApiErrors';
+import { loginPath } from '@/lib/Hosts';
 
 interface ProductCardProps {
   product: Product;
-}
-
-interface CartError {
-  response?: { status?: number; data?: { error?: string; message?: string } };
 }
 
 const formatMXN = (value: number) =>
@@ -45,23 +43,20 @@ export default function ProductCard({ product }: ProductCardProps) {
         window.dispatchEvent(new Event('cartUpdated'));
       }
     } catch (err) {
-      const error = err as CartError;
       console.error('Error al agregar al carrito:', err);
 
-      // Si es 401 o AUTHENTICATION_REQUIRED, redirigir a login
-      if (error.response?.status === 401 || error.response?.data?.error === 'AUTHENTICATION_REQUIRED') {
+      if (isAuthError(err)) {
+        const loginUrl = loginPath();
         toast.info('Inicia sesión para agregar productos a tu carrito', {
           action: {
             label: 'Iniciar sesión',
-            onClick: () => router.push('/login')
+            onClick: () => router.push(loginUrl)
           },
         });
-        setTimeout(() => router.push('/login'), 2000);
-      } else if (error.response?.data?.message) {
-        toast.error(error.response.data.message);
-      } else if (error.response) {
-        // Solo mostrar error si no es 401
-        toast.error('Error al agregar el producto al carrito');
+        setTimeout(() => router.push(loginUrl), 2000);
+      } else {
+        // INSUFFICIENT_STOCK, PRODUCT_NOT_FOUND, error de conexión...
+        toast.error(getErrorMessage(err, 'Error al agregar el producto al carrito'));
       }
     } finally {
       setIsAdding(false);

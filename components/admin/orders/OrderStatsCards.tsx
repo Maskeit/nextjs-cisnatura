@@ -18,7 +18,6 @@ import {
   Truck,
   CheckCircle2,
   Clock,
-  XCircle,
 } from 'lucide-react';
 
 export default function OrderStatsCards() {

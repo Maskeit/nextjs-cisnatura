@@ -35,10 +35,10 @@ import {
 import { Percent, Loader2, Plus, Trash2, Tag } from 'lucide-react';
 import { toast } from 'sonner';
 import AdminConfigController from '@/lib/AdminConfigController';
-import ProductController from '@/lib/ProductController';
 import { AdminSettings } from '@/interfaces/AdminConfig';
 import { SimpleList } from '@/interfaces/Products';
 
+import { getErrorMessage } from '@/lib/ApiErrors';
 interface DiscountsProps {
   settings: AdminSettings;
   onUpdate: (settings: AdminSettings) => void;
@@ -62,12 +62,19 @@ export function Discounts({ settings, onUpdate }: DiscountsProps) {
   const [newCategoryPercentage, setNewCategoryPercentage] = useState('');
   const [newCategoryName, setNewCategoryName] = useState('');
 
-  // Sincronizar con cambios externos
-  useEffect(() => {
+  // Sincronizar con cambios externos durante el render (sin efecto ni render extra)
+  const syncKey = JSON.stringify([
+    settings.global_discount_enabled,
+    settings.global_discount_percentage,
+    settings.global_discount_name,
+  ]);
+  const [syncedKey, setSyncedKey] = useState(syncKey);
+  if (syncedKey !== syncKey) {
+    setSyncedKey(syncKey);
     setGlobalEnabled(settings.global_discount_enabled);
     setGlobalPercentage(settings.global_discount_percentage.toString());
     setGlobalName(settings.global_discount_name || '');
-  }, [settings.global_discount_enabled, settings.global_discount_percentage, settings.global_discount_name]);
+  }
 
   // Cargar categorías al montar el componente
   useEffect(() => {
@@ -135,9 +142,9 @@ export function Discounts({ settings, onUpdate }: DiscountsProps) {
       onUpdate(refreshed);
       
       toast.success('✅ Descuento global actualizado');
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error updating global discount:', error);
-      toast.error(error.response?.data?.message || 'Error al actualizar descuento global');
+      toast.error(getErrorMessage(error, 'Error al actualizar descuento global'));
     } finally {
       setIsLoading(false);
     }
@@ -172,9 +179,9 @@ export function Discounts({ settings, onUpdate }: DiscountsProps) {
       setNewCategoryPercentage('');
       setNewCategoryName('');
       toast.success('✅ Descuento de categoría agregado');
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error adding category discount:', error);
-      toast.error(error.response?.data?.message || 'Error al agregar descuento');
+      toast.error(getErrorMessage(error, 'Error al agregar descuento'));
     } finally {
       setIsLoading(false);
     }
@@ -209,9 +216,9 @@ export function Discounts({ settings, onUpdate }: DiscountsProps) {
       setNewProductPercentage('');
       setNewProductName('');
       toast.success('✅ Descuento de producto agregado');
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error adding product discount:', error);
-      toast.error(error.response?.data?.message || 'Error al agregar descuento');
+      toast.error(getErrorMessage(error, 'Error al agregar descuento'));
     } finally {
       setIsLoading(false);
     }
@@ -234,9 +241,9 @@ export function Discounts({ settings, onUpdate }: DiscountsProps) {
       
       toast.success('✅ Descuento eliminado');
       setDeleteDialog({ open: false, type: null, id: null, name: null });
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error deleting discount:', error);
-      toast.error(error.response?.data?.message || 'Error al eliminar descuento');
+      toast.error(getErrorMessage(error, 'Error al eliminar descuento'));
     } finally {
       setIsLoading(false);
     }

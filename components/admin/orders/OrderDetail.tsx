@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { OrderAdmin, OrderStatus } from '@/interfaces/Orders';
 import {
@@ -16,7 +16,6 @@ import {
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
@@ -64,6 +63,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { ADMIN_ROUTES } from '@/lib/Hosts';
 interface OrderDetailProps {
   orderId: number;
 }
@@ -88,25 +88,29 @@ export default function OrderDetail({ orderId }: OrderDetailProps) {
   const [shippingNotes, setShippingNotes] = useState('');
   const [trackingPdf, setTrackingPdf] = useState<File | null>(null);
 
-  const fetchOrder = async () => {
-    setIsLoading(true);
-    try {
-      const data = await getAdminOrderById(orderId);
-      setOrder(data);
-      setNewStatus(data.status);
-      setTrackingNumber(data.tracking_number || '');
-      setAdminNotes(data.admin_notes || '');
-    } catch (error) {
-      console.error('Error al cargar orden:', error);
-      toast.error('Error al cargar la orden');
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const fetchOrder = useCallback(
+    () =>
+      (async () => {
+        setIsLoading(true);
+        const data = await getAdminOrderById(orderId);
+        setOrder(data);
+        setNewStatus(data.status);
+        setTrackingNumber(data.tracking_number || '');
+        setAdminNotes(data.admin_notes || '');
+      })()
+        .catch((error) => {
+          console.error('Error al cargar orden:', error);
+          toast.error('Error al cargar la orden');
+        })
+        .finally(() => {
+          setIsLoading(false);
+        }),
+    [orderId],
+  );
 
   useEffect(() => {
-    fetchOrder();
-  }, [orderId]);
+    void fetchOrder();
+  }, [fetchOrder]);
 
   const handleUpdateStatus = async () => {
     if (!order) return;
@@ -135,7 +139,7 @@ export default function OrderDetail({ orderId }: OrderDetailProps) {
     try {
       await deleteOrder(orderId);
       toast.success('Orden eliminada correctamente');
-      router.push('/admin/ordenes');
+      router.push(ADMIN_ROUTES.orders);
     } catch (error) {
       console.error('Error al eliminar orden:', error);
       toast.error('Error al eliminar la orden');
@@ -188,7 +192,7 @@ export default function OrderDetail({ orderId }: OrderDetailProps) {
         <CardContent className="flex flex-col items-center justify-center py-12">
           <XCircle className="h-12 w-12 text-muted-foreground mb-4" />
           <p className="text-lg font-medium">Orden no encontrada</p>
-          <Button onClick={() => router.push('/admin/ordenes')} className="mt-4">
+          <Button onClick={() => router.push(ADMIN_ROUTES.orders)} className="mt-4">
             Volver a órdenes
           </Button>
         </CardContent>
@@ -204,7 +208,7 @@ export default function OrderDetail({ orderId }: OrderDetailProps) {
           <Button
             variant="ghost"
             size="icon"
-            onClick={() => router.push('/admin/ordenes')}
+            onClick={() => router.push(ADMIN_ROUTES.orders)}
           >
             <ArrowLeft className="h-4 w-4" />
           </Button>

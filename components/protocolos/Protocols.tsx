@@ -1,9 +1,11 @@
 'use client';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
+import { toast } from 'sonner';
 import { ProtocolCard } from './ProtocolCard';
 import { ProtocolListItem, ProtocolCategory } from '@/interfaces/Protocol';
 import ProtocolController from '@/lib/ProtocolController';
 import { useAuth } from '@/hooks/useAuth';
+import { getErrorMessage } from '@/lib/ApiErrors';
 import { Button } from '@/components/ui/button';
 import {
   Pagination,
@@ -25,6 +27,8 @@ interface ProtocolsProps {
   onClearFilters?: () => void;
 }
 
+const EMPTY_IDS: ReadonlySet<number> = new Set();
+
 export const Protocols = ({
   searchQuery,
   selectedCategory,
@@ -33,7 +37,8 @@ export const Protocols = ({
 
   const [protocols, setProtocols] = useState<ProtocolListItem[]>([]);
   const [categories, setCategories] = useState<ProtocolCategory[]>([]);
-  const [ownedIds, setOwnedIds] = useState<Set<number>>(new Set());
+  const [ownedIds, setOwnedIds] = useState<ReadonlySet<number>>(EMPTY_IDS);
+  // Para reiniciar filtros desde fuera, cambia la `key` del componente (ver ProtocolosClient)
   const [activeCategoryId, setActiveCategoryId] = useState<number | undefined>(selectedCategory);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -41,56 +46,60 @@ export const Protocols = ({
 
   // Cargar categorías una sola vez
   useEffect(() => {
+    let ignore = false;
     ProtocolController.fetchPublicCategories()
-      .then(setCategories)
-      .catch(() => {});
+      .then((result) => { if (!ignore) setCategories(result); })
+      .catch((error) => console.error('Error al cargar categorías de protocolos:', error));
+    return () => { ignore = true; };
   }, []);
 
-  // Cargar protocolos comprados si el usuario está autenticado
+  // Protocolos comprados (solo con sesión)
   useEffect(() => {
-    if (!isAuthenticated) {
-      setOwnedIds(new Set());
-      return;
-    }
+    if (!isAuthenticated) return;
+    let ignore = false;
     ProtocolController.getMyProtocols()
-      .then((accesses) => setOwnedIds(new Set(accesses.map((a) => a.protocol_id))))
-      .catch(() => {});
+      .then((accesses) => { if (!ignore) setOwnedIds(new Set(accesses.map((a) => a.protocol_id))); })
+      .catch((error) => console.error('Error al cargar mis protocolos:', error));
+    return () => { ignore = true; };
   }, [isAuthenticated]);
 
-  const fetchProtocols = useCallback(
-    async (page: number) => {
-      setIsLoading(true);
-      try {
-        const result = await ProtocolController.fetchProtocols({
-          page,
-          limit: 12,
-          category_id: activeCategoryId,
-          search: searchQuery,
-        });
+  const visibleOwnedIds = isAuthenticated ? ownedIds : EMPTY_IDS;
+
+  useEffect(() => {
+    let ignore = false;
+    ProtocolController.fetchProtocols({
+      page: currentPage,
+      limit: 12,
+      category_id: activeCategoryId,
+      search: searchQuery,
+    })
+      .then((result) => {
+        if (ignore) return;
         setProtocols(result.protocols);
         setTotalPages(result.pagination.total_pages);
-      } catch (error) {
-        console.error('Error al cargar protocolos:', error);
-      } finally {
-        setIsLoading(false);
-      }
-    },
-    [activeCategoryId, searchQuery]
-  );
+      })
+      .catch((error) => {
+        if (!ignore) toast.error(getErrorMessage(error, 'Error al cargar protocolos'));
+      })
+      .finally(() => {
+        if (!ignore) setIsLoading(false);
+      });
+    return () => { ignore = true; };
+  }, [activeCategoryId, searchQuery, currentPage]);
 
-  // Resetear página al cambiar filtros
-  useEffect(() => {
+  // Cambios de filtro/página desde eventos: el spinner se activa aquí y no dentro del efecto
+  const changeCategory = (categoryId: number | undefined) => {
+    if (categoryId === activeCategoryId) return;
+    setIsLoading(true);
+    setActiveCategoryId(categoryId);
     setCurrentPage(1);
-  }, [activeCategoryId, searchQuery]);
+  };
 
-  useEffect(() => {
-    fetchProtocols(currentPage);
-  }, [fetchProtocols, currentPage]);
-
-  // Sincronizar prop externa de categoría
-  useEffect(() => {
-    setActiveCategoryId(selectedCategory);
-  }, [selectedCategory]);
+  const changePage = (page: number) => {
+    if (page === currentPage || page < 1 || page > totalPages) return;
+    setIsLoading(true);
+    setCurrentPage(page);
+  };
 
   const visiblePages = () => {
     if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
@@ -107,7 +116,7 @@ export const Protocols = ({
           <Button
             variant={activeCategoryId === undefined ? 'default' : 'outline'}
             size="sm"
-            onClick={() => setActiveCategoryId(undefined)}
+            onClick={() => changeCategory(undefined)}
           >
             Todos
           </Button>
@@ -117,7 +126,7 @@ export const Protocols = ({
               variant={activeCategoryId === cat.id ? 'default' : 'outline'}
               size="sm"
               onClick={() =>
-                setActiveCategoryId(activeCategoryId === cat.id ? undefined : cat.id)
+                changeCategory(activeCategoryId === cat.id ? undefined : cat.id)
               }
             >
               {cat.name}
@@ -143,7 +152,7 @@ export const Protocols = ({
             <ProtocolCard
               key={protocol.id}
               protocolo={protocol}
-              isOwned={ownedIds.has(protocol.id)}
+              isOwned={visibleOwnedIds.has(protocol.id)}
             />
           ))}
         </div>
@@ -158,7 +167,7 @@ export const Protocols = ({
                 href="#"
                 onClick={(e) => {
                   e.preventDefault();
-                  if (currentPage > 1) setCurrentPage((p) => p - 1);
+                  changePage(currentPage - 1);
                 }}
                 aria-disabled={currentPage === 1}
                 className={currentPage === 1 ? 'pointer-events-none opacity-50' : ''}
@@ -168,7 +177,7 @@ export const Protocols = ({
             {visiblePages()[0] > 1 && (
               <>
                 <PaginationItem>
-                  <PaginationLink href="#" onClick={(e) => { e.preventDefault(); setCurrentPage(1); }}>
+                  <PaginationLink href="#" onClick={(e) => { e.preventDefault(); changePage(1); }}>
                     1
                   </PaginationLink>
                 </PaginationItem>
@@ -181,7 +190,7 @@ export const Protocols = ({
                 <PaginationLink
                   href="#"
                   isActive={currentPage === page}
-                  onClick={(e) => { e.preventDefault(); setCurrentPage(page); }}
+                  onClick={(e) => { e.preventDefault(); changePage(page); }}
                 >
                   {page}
                 </PaginationLink>
@@ -194,7 +203,7 @@ export const Protocols = ({
                   <PaginationItem><PaginationEllipsis /></PaginationItem>
                 )}
                 <PaginationItem>
-                  <PaginationLink href="#" onClick={(e) => { e.preventDefault(); setCurrentPage(totalPages); }}>
+                  <PaginationLink href="#" onClick={(e) => { e.preventDefault(); changePage(totalPages); }}>
                     {totalPages}
                   </PaginationLink>
                 </PaginationItem>
@@ -206,7 +215,7 @@ export const Protocols = ({
                 href="#"
                 onClick={(e) => {
                   e.preventDefault();
-                  if (currentPage < totalPages) setCurrentPage((p) => p + 1);
+                  changePage(currentPage + 1);
                 }}
                 aria-disabled={currentPage === totalPages}
                 className={currentPage === totalPages ? 'pointer-events-none opacity-50' : ''}

@@ -6,6 +6,7 @@ import RecoverPasswordForm from "@/components/auth/RecoverPasswordForm";
 import { ArrowLeft } from "lucide-react";
 import { AuthAPI } from "@/lib/Auth";
 import { toast } from "sonner";
+import { showApiError } from "@/lib/ApiErrors";
 
 function RecoverPasswordContent() {
     const router = useRouter();
@@ -33,26 +34,10 @@ function RecoverPasswordContent() {
                 setError(errorMsg);
                 toast.error(errorMsg);
             }
-        } catch (err: any) {
+        } catch (err) {
             console.error("Error al recuperar contraseña:", err);
-
-            let errorMessage = "Error al enviar el correo. Por favor intenta de nuevo.";
-
-            if (err.response?.data?.detail) {
-                const errorDetail = err.response.data.detail;
-                if (errorDetail.message) {
-                    errorMessage = errorDetail.message;
-                } else if (typeof errorDetail === "string") {
-                    errorMessage = errorDetail;
-                }
-            } else if (err.response?.status === 400) {
-                errorMessage = "Este correo electrónico no está registrado";
-            } else if (!err.response) {
-                errorMessage = "Error de conexión. Verifica tu conexión a internet.";
-            }
-
-            setError(errorMessage);
-            toast.error(errorMessage);
+            // EMAIL_NOT_EXISTS, TOO_MANY_REQUESTS (con tiempo de espera), VALIDATION_ERROR...
+            setError(showApiError(err, "Error al enviar el correo. Por favor intenta de nuevo."));
         } finally {
             setIsLoading(false);
         }

@@ -1,10 +1,11 @@
 "use client"
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { AuthAPI } from "@/lib/Auth";
 import { cookieStorage } from "@/lib/cookies";
+import { getErrorMessage } from "@/lib/ApiErrors";
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { Loader2, CheckCircle2, XCircle, Mail } from "lucide-react";
@@ -16,60 +17,40 @@ export default function VerifyEmailContent() {
     const searchParams = useSearchParams();
     const token = searchParams.get("token");
     
-    const [status, setStatus] = useState<"loading" | "success" | "error">("loading");
-    const [message, setMessage] = useState("");
+    const [verifyStatus, setVerifyStatus] = useState<"loading" | "success" | "error">("loading");
+    const [verifyMessage, setVerifyMessage] = useState("");
     const [isResending, setIsResending] = useState(false);
+    // El token es de un solo uso: StrictMode monta los efectos dos veces en desarrollo
+    const verifiedTokenRef = useRef<string | null>(null);
+
+    // Sin token no hay nada que verificar: se deriva en el render (sin setState en el efecto)
+    const status = token ? verifyStatus : "error";
+    const message = token ? verifyMessage : "Token de verificación no proporcionado";
 
     useEffect(() => {
-        if (token) {
-            verifyEmail(token);
-        } else {
-            setStatus("error");
-            setMessage("Token de verificación no proporcionado");
-        }
-    }, [token]);
+        if (!token || verifiedTokenRef.current === token) return;
+        verifiedTokenRef.current = token;
 
-    const verifyEmail = async (verificationToken: string) => {
-        try {
-            const response: VerifyEmailResponse = await AuthAPI.verifyEmail({ token: verificationToken });
-            
-            if (response && response.data?.email_verified) {
-                setStatus("success");
-                setMessage(response.message);
-                
+        AuthAPI.verifyEmail({ token })
+            .then((response: VerifyEmailResponse) => {
+                if (!response.data?.email_verified) return;
+                setVerifyStatus("success");
+                setVerifyMessage(response.message);
+
                 const user = cookieStorage.getUser();
                 toast.success(`¡Bienvenido${user?.full_name ? `, ${user.full_name}` : ''}!`, {
                     description: response.message,
                 });
-                
-                // Redirigir al home después de 2 segundos
-                setTimeout(() => {
-                    router.push("/login");
-                }, 2000);
-            }
-        } catch (err: any) {
-            console.error("Error al verificar email:", err);
-            
-            let errorMessage = "Error al verificar el correo electrónico";
-            
-            if (err.response?.data?.detail) {
-                const errorDetail = err.response.data.detail;
-                if (errorDetail.message) {
-                    errorMessage = errorDetail.message;
-                } else if (typeof errorDetail === "string") {
-                    errorMessage = errorDetail;
-                }
-            } else if (err.response?.status === 400) {
-                errorMessage = "Token de verificación inválido o expirado";
-            } else if (!err.response) {
-                errorMessage = "Error de conexión. Verifica tu conexión a internet.";
-            }
-            
-            setStatus("error");
-            setMessage(errorMessage);
-            toast.error(errorMessage);
-        }
-    };
+                setTimeout(() => router.push("/login"), 2000);
+            })
+            .catch((err) => {
+                console.error("Error al verificar email:", err);
+                const errorMessage = getErrorMessage(err, "Error al verificar el correo electrónico");
+                setVerifyStatus("error");
+                setVerifyMessage(errorMessage);
+                toast.error(errorMessage);
+            });
+    }, [token, router]);
 
     const handleResendVerification = async () => {
         const user = cookieStorage.getUser();
@@ -92,25 +73,10 @@ export default function VerifyEmailContent() {
             } else {
                 toast.error(response.message);
             }
-        } catch (err: any) {
+        } catch (err) {
             console.error("Error al reenviar verificación:", err);
-            
-            let errorMessage = "Error al reenviar el correo";
-            
-            if (err.response?.data?.message) {
-                errorMessage = err.response.data.message;
-            } else if (err.response?.data?.detail) {
-                const errorDetail = err.response.data.detail;
-                if (errorDetail.message) {
-                    errorMessage = errorDetail.message;
-                } else if (typeof errorDetail === "string") {
-                    errorMessage = errorDetail;
-                }
-            } else if (err.response?.status === 400) {
-                errorMessage = "El email ya está verificado o no existe";
-            }
-            
-            toast.error(errorMessage);
+            // EMAIL_ALREADY_VERIFIED, TOO_MANY_REQUESTS (con tiempo de espera), etc.
+            toast.error(getErrorMessage(err, "Error al reenviar el correo"));
         } finally {
             setIsResending(false);
         }

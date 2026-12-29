@@ -1,130 +1,208 @@
+/**
+ * Middleware de Next.js (proxy). Es de EXPERIENCIA DE USUARIO, no de seguridad:
+ * redirige según la sesión que se ve en las cookies. Cada endpoint del backend
+ * valida token y rol por su cuenta.
+ *
+ * Dos hosts:
+ * - Tienda (NEXT_PUBLIC_SITE_URL): páginas públicas, de usuario y de auth.
+ *   /admin/* redirige al subdominio del panel.
+ * - Panel (NEXT_PUBLIC_ADMIN_URL, p. ej. admin.cisnaturatienda.com):
+ *   /productos, /ordenes, ... se reescriben a app/(admin)/admin/*.
+ *   /login y la recuperación de contraseña se sirven ahí mismo.
+ *   Cualquier otra ruta se manda a la tienda.
+ */
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import {
+  ADMIN_AUTH_PATHS,
+  ADMIN_INTERNAL_PREFIX,
+  ADMIN_ROUTES,
+  ADMIN_SECTIONS,
+  ADMIN_URL,
+  SITE_URL,
+  isAdminHost,
+  matchesRoute,
+} from '@/lib/Hosts';
 
-// Rutas que requieren autenticación
-const protectedRoutes = [
-  '/carrito',
-  '/domicilio',
-  '/orden-summary',
-  '/resumen-compra',
-  '/perfil',
-  '/mis-pedidos',
-];
+// Rutas de la tienda que requieren sesión
+const protectedRoutes = ['/carrito', '/checkout', '/domicilio', '/perfil'];
 
-// Rutas solo para administradores
-const adminRoutes = ['/admin'];
-
-// Rutas solo para usuarios no autenticados
+// Rutas solo para usuarios sin sesión
 const authRoutes = ['/login', '/register'];
 
-/**
- * Decodifica el payload de un JWT sin verificar firma.
- * Solo para leer claims en el middleware edge runtime.
- */
+interface Session {
+  hasToken: boolean;
+  isAuthenticated: boolean;
+  isAdmin: boolean;
+  /** Hay token pero user_data falta o está corrupto. */
+  isCorrupt: boolean;
+}
+
+/** Payload del JWT sin verificar firma (solo para decidir redirecciones). */
 function decodeJwtPayload(token: string): Record<string, unknown> | null {
   try {
     const parts = token.split('.');
     if (parts.length !== 3) return null;
     const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-    const json = Buffer.from(base64, 'base64').toString('utf-8');
-    return JSON.parse(json);
+    const payload: unknown = JSON.parse(atob(base64));
+    return typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>) : null;
   } catch {
     return null;
   }
 }
 
-// Helper para manejar usuarios no autenticados
-function handleUnauthenticated(request: NextRequest, pathname: string) {
-  const loginUrl = new URL('/login', request.url);
-  loginUrl.searchParams.set('redirect', pathname);
-  
+function readSession(request: NextRequest): Session {
+  const token = request.cookies.get('access_token')?.value;
+  // El access token vence a los 30 min; con el refresh token vigente la sesión
+  // sigue viva (el cliente la renueva con /auth/refresh en el primer 401).
+  const refreshToken = request.cookies.get('refresh_token')?.value;
+  const userDataCookie = request.cookies.get('user_data')?.value;
+
+  let userData: Record<string, unknown> | null = null;
+  if (userDataCookie) {
+    try {
+      const parsed: unknown = JSON.parse(userDataCookie);
+      userData = typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : null;
+    } catch {
+      userData = null;
+    }
+  }
+
+  const payload = token ? decodeJwtPayload(token) : null;
+  const isAdmin = payload?.is_admin === true || (payload === null && userData?.is_admin === true);
+
+  const hasToken = !!token || !!refreshToken;
+  return {
+    hasToken,
+    isAuthenticated: hasToken && !!userData,
+    isAdmin,
+    isCorrupt: hasToken && !userData,
+  };
+}
+
+/**
+ * Origen público de la petición. request.url usa la dirección interna del servidor
+ * (p. ej. 0.0.0.0:3000 detrás del proxy inverso), así que las redirecciones relativas
+ * se construyen con el Host que vio el navegador.
+ */
+function publicOrigin(request: NextRequest): string {
+  const host =
+    request.headers.get('x-forwarded-host')?.split(',')[0].trim() ||
+    request.headers.get('host') ||
+    request.nextUrl.host;
+  const proto =
+    request.headers.get('x-forwarded-proto')?.split(',')[0].trim() ||
+    request.nextUrl.protocol.replace(':', '');
+  return `${proto}://${host}`;
+}
+
+function redirectTo(request: NextRequest, path: string) {
+  return NextResponse.redirect(new URL(path, publicOrigin(request)));
+}
+
+function redirectToLogin(request: NextRequest, pathname: string, clearCookies: boolean) {
+  const loginUrl = new URL('/login', publicOrigin(request));
+  const target = `${pathname}${request.nextUrl.search}`;
+  if (target !== '/') loginUrl.searchParams.set('redirect', target);
+
   const response = NextResponse.redirect(loginUrl);
-  
-  // Limpiar cookies corruptas o inválidas
-  response.cookies.delete('access_token');
-  response.cookies.delete('refresh_token');
-  response.cookies.delete('user_data');
-  
+  if (clearCookies) {
+    response.cookies.delete('access_token');
+    response.cookies.delete('refresh_token');
+    response.cookies.delete('user_data');
+  }
   return response;
 }
 
-export function proxy(request: NextRequest) {
-  const { pathname } = request.nextUrl;
-  
-  // Obtener el token y datos de usuario de las cookies
-  const token = request.cookies.get('access_token')?.value;
-  const userDataCookie = request.cookies.get('user_data')?.value;
-  const isAuthenticated = !!token && !!userDataCookie;
-  
-  // Parsear datos del usuario para verificar rol de admin
-  let isAdmin = false;
-  if (userDataCookie) {
-    try {
-      const userData = JSON.parse(userDataCookie);
-      isAdmin = userData.is_admin === true;
-    } catch (error) {
-      console.error('Error parsing user data:', error);
-      return handleUnauthenticated(request, pathname);
-    }
+function noIndex(response: NextResponse) {
+  response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+  return response;
+}
+
+// ==================== PANEL (admin.*) ====================
+
+function handleAdminHost(request: NextRequest, pathname: string, session: Session) {
+  // El panel no se indexa
+  if (pathname === '/robots.txt') {
+    return new NextResponse('User-agent: *\nDisallow: /\n', {
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    });
   }
 
-  // Fallback: si user_data no tiene is_admin, leerlo del JWT
-  if (!isAdmin && token) {
-    const payload = decodeJwtPayload(token);
-    if (payload) {
-      isAdmin = payload.is_admin === true;
-    }
-  }
-  
-  // Si tiene token pero no tiene user_data, la sesión está corrupta
-  if (token && !userDataCookie) {
-    return handleUnauthenticated(request, pathname);
+  // URL canónica sin el prefijo interno: /admin/productos → /productos
+  if (matchesRoute(pathname, ADMIN_INTERNAL_PREFIX)) {
+    const cleanPath = pathname.slice(ADMIN_INTERNAL_PREFIX.length) || ADMIN_ROUTES.home;
+    return redirectTo(request, `${cleanPath}${request.nextUrl.search}`);
   }
 
-  // Si está en una ruta de admin
-  if (adminRoutes.some(route => pathname.startsWith(route))) {
-    // No autenticado -> redirigir a login
-    if (!isAuthenticated) {
-      const loginUrl = new URL('/login', request.url);
-      loginUrl.searchParams.set('redirect', pathname);
-      return NextResponse.redirect(loginUrl);
+  // Login / recuperación de contraseña: se sirven en el subdominio
+  if (ADMIN_AUTH_PATHS.some((route) => matchesRoute(pathname, route))) {
+    if (pathname === '/login' && session.isAuthenticated && session.isAdmin) {
+      return redirectTo(request, ADMIN_ROUTES.home);
     }
-    // Autenticado pero no es admin -> redirigir a home
-    if (!isAdmin) {
-      return NextResponse.redirect(new URL('/', request.url));
-    }
+    return noIndex(NextResponse.next());
   }
 
-  // Si está en una ruta protegida y no está autenticado
-  if (protectedRoutes.some(route => pathname.startsWith(route))) {
-    if (!isAuthenticated) {
-      const loginUrl = new URL('/login', request.url);
-      loginUrl.searchParams.set('redirect', pathname);
-      return NextResponse.redirect(loginUrl);
-    }
+  const isAdminSection = pathname === '/' || ADMIN_SECTIONS.some((route) => matchesRoute(pathname, route));
+  if (!isAdminSection) {
+    // Registro, carrito, productos públicos, etc. viven en la tienda
+    return NextResponse.redirect(new URL(`${pathname}${request.nextUrl.search}`, SITE_URL));
   }
 
-  // Si está en una ruta de auth (login/register) y ya está autenticado
-  if (authRoutes.some(route => pathname.startsWith(route))) {
-    if (isAuthenticated) {
-      return NextResponse.redirect(new URL('/', request.url));
-    }
+  if (!session.isAuthenticated) {
+    return redirectToLogin(request, pathname, session.isCorrupt);
+  }
+  if (!session.isAdmin) {
+    return NextResponse.redirect(new URL('/', SITE_URL));
+  }
+
+  if (pathname === '/') {
+    return redirectTo(request, ADMIN_ROUTES.home);
+  }
+
+  const url = request.nextUrl.clone();
+  url.pathname = `${ADMIN_INTERNAL_PREFIX}${pathname}`;
+  return noIndex(NextResponse.rewrite(url));
+}
+
+// ==================== TIENDA ====================
+
+function handleSiteHost(request: NextRequest, pathname: string, session: Session) {
+  // El panel solo existe en su subdominio
+  if (matchesRoute(pathname, ADMIN_INTERNAL_PREFIX)) {
+    const adminPath = pathname.slice(ADMIN_INTERNAL_PREFIX.length) || ADMIN_ROUTES.home;
+    return NextResponse.redirect(new URL(`${adminPath}${request.nextUrl.search}`, ADMIN_URL));
+  }
+
+  if (protectedRoutes.some((route) => matchesRoute(pathname, route)) && !session.isAuthenticated) {
+    return redirectToLogin(request, pathname, session.isCorrupt);
+  }
+
+  if (authRoutes.some((route) => matchesRoute(pathname, route)) && session.isAuthenticated) {
+    return redirectTo(request, '/');
   }
 
   return NextResponse.next();
 }
 
-// Configuración para que el middleware se ejecute solo en rutas específicas
+export function proxy(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+  const host = request.headers.get('x-forwarded-host') ?? request.headers.get('host');
+  const session = readSession(request);
+
+  return isAdminHost(host)
+    ? handleAdminHost(request, pathname, session)
+    : handleSiteHost(request, pathname, session);
+}
+
 export const config = {
   matcher: [
     /*
-     * Match all request paths except for the ones starting with:
-     * - api (API routes)
-     * - _next/static (static files)
-     * - _next/image (image optimization files)
-     * - favicon.ico (favicon file)
-     * - public files (images, etc)
+     * Todo excepto:
+     * - api (route handlers)
+     * - _next/static, _next/image (assets de Next)
+     * - favicon.ico y archivos públicos con extensión de imagen
      */
-    '/((?!api|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/((?!api|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)',
   ],
 };

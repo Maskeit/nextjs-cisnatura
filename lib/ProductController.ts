@@ -1,3 +1,4 @@
+import type { AxiosProgressEvent } from "axios";
 import { api } from "@/lib/api";
 import { 
   ProductsResponse,
@@ -274,7 +275,7 @@ class ProductController {
    */
   static uploadProductImage = async (
     file: File,
-    onUploadProgress?: (progressEvent: any) => void
+    onUploadProgress?: (progressEvent: AxiosProgressEvent) => void
   ): Promise<UploadImageResponse> => {
     const formData = new FormData();
     formData.append('file', file);

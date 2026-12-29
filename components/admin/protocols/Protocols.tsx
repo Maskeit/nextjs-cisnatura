@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from 'react';
 import AdminProtocolCard from "./ProtocolCard";
 import { Protocol } from "@/interfaces/Protocol";
 import ProtocolController from "@/lib/ProtocolController";
@@ -25,35 +25,39 @@ export const Protocols = ({ filterPublished = "all" }: ProtocolsProps) => {
   const [isLoading, setIsLoading] = useState(true);
   const limit = 20;
 
-  const fetchProtocols = async (page: number) => {
-    setIsLoading(true);
-    try {
-      const is_published =
-        filterPublished === "published" ? true :
-        filterPublished === "draft" ? false :
-        undefined;
+  const fetchProtocols = useCallback(
+    () =>
+      (async () => {
+        setIsLoading(true);
+        const is_published =
+          filterPublished === "published" ? true :
+          filterPublished === "draft" ? false :
+          undefined;
 
-      const response = await ProtocolController.adminListAll({
-        page,
-        limit,
-        is_published,
-      });
+        const response = await ProtocolController.adminListAll({
+          page: currentPage,
+          limit,
+          is_published,
+        });
 
-      setProtocols(response.data.protocols);
-      setTotalPages(response.data.pagination.total_pages);
-    } catch (error) {
-      console.error("Error cargando protocolos:", error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+        setProtocols(response.data.protocols);
+        setTotalPages(response.data.pagination.total_pages);
+      })()
+        .catch((error) => {
+          console.error("Error cargando protocolos:", error);
+        })
+        .finally(() => {
+          setIsLoading(false);
+        }),
+    [currentPage, filterPublished],
+  );
 
   useEffect(() => {
-    fetchProtocols(currentPage);
-  }, [currentPage, filterPublished]);
+    void fetchProtocols();
+  }, [fetchProtocols]);
 
   const handleProtocolUpdated = () => {
-    fetchProtocols(currentPage);
+    fetchProtocols();
   };
 
   const handlePageChange = (page: number) => {

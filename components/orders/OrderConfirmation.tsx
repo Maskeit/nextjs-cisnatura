@@ -2,7 +2,6 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -23,7 +22,7 @@ import {
 import OrdersController from '@/lib/OrdersController';
 import { Order } from '@/interfaces/Orders';
 import { formatDate } from '@/lib/dateUtils';
-import Image from 'next/image';
+import { getErrorMessage } from '@/lib/ApiErrors';
 
 export default function OrderConfirmation() {
   const router = useRouter();
@@ -32,36 +31,36 @@ export default function OrderConfirmation() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    loadOrder();
-  }, []);
+    let ignore = false;
 
-  const loadOrder = async () => {
-    try {
-      setIsLoading(true);
-      setError(null);
-
-      // Obtener ID de orden del localStorage
-      const orderId = localStorage.getItem('last_order_id');
-      
-      if (!orderId) {
-        setError('No se encontró información de la orden');
-        return;
-      }
-
-      // Cargar orden
-      const orderData = await OrdersController.getOrderById(parseInt(orderId));
-      setOrder(orderData);
-
-      // Limpiar localStorage
+    const loadOrder = async () => {
+      // localStorage solo existe en el cliente: se lee dentro del efecto, no en el render
+      const orderId = Number(localStorage.getItem('last_order_id'));
+      if (!orderId) throw new Error('NO_ORDER');
+      const orderData = await OrdersController.getOrderById(orderId);
       localStorage.removeItem('last_order_id');
+      return orderData;
+    };
 
-    } catch (err: any) {
-      console.error('Error al cargar orden:', err);
-      setError(err.response?.data?.message || 'Error al cargar la orden');
-    } finally {
-      setIsLoading(false);
-    }
-  };
+    loadOrder()
+      .then((orderData) => {
+        if (!ignore) setOrder(orderData);
+      })
+      .catch((err) => {
+        if (ignore) return;
+        if (err instanceof Error && err.message === 'NO_ORDER') {
+          setError('No se encontró información de la orden');
+        } else {
+          console.error('Error al cargar orden:', err);
+          setError(getErrorMessage(err, 'Error al cargar la orden'));
+        }
+      })
+      .finally(() => {
+        if (!ignore) setIsLoading(false);
+      });
+
+    return () => { ignore = true; };
+  }, []);
 
   if (isLoading) {
     return (

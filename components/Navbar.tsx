@@ -14,10 +14,12 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { ModeToggle } from '@/components/ModeToggle';
 import SearchBar from '@/components/SearchBar';
-import { ShoppingCart, UserCircle, Menu, LogOut, User } from 'lucide-react';
+import { ShoppingCart, UserCircle, LogOut, User } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import CartController from '@/lib/CartController';
 import { Badge } from '@/components/ui/badge';
+import { isAuthError } from '@/lib/ApiErrors';
+import { ADMIN_ROUTES, adminUrl } from '@/lib/Hosts';
 
 function SearchBarFallback({ isMobile = false }: { isMobile?: boolean }) {
     return (
@@ -29,44 +31,34 @@ export default function Navbar() {
     const { user, isAuthenticated, logout, isLoading } = useAuth();
     const [cartItemCount, setCartItemCount] = useState<number>(0);
 
-    // Función para actualizar el contador del carrito (memorizada con useCallback)
+    // Contador del carrito: se pide al backend solo con sesión
     const updateCartCount = useCallback(async () => {
-        if (!isAuthenticated || isLoading) {
-            setCartItemCount(0);
-            return;
-        }
-        
         try {
             const response = await CartController.getSummary();
             if (response.success) {
                 setCartItemCount(response.data.total_items);
             }
-        } catch (error: any) {
-            // Si hay error (por ejemplo 401 o AUTHENTICATION_REQUIRED), simplemente no mostrar contador
-            // No mostrar toast aquí para evitar spam de mensajes
-            if (error.response?.status === 401 || error.response?.data?.error === 'AUTHENTICATION_REQUIRED') {
-                setCartItemCount(0);
-            }
+        } catch (error) {
+            // Sin toast: es un dato secundario y evita spam de mensajes
+            if (isAuthError(error)) setCartItemCount(0);
         }
-    }, [isAuthenticated, isLoading]);
+    }, []);
 
-    // Cargar el contador al montar y cuando cambie la autenticación
     useEffect(() => {
-        updateCartCount();
-    }, [isAuthenticated, isLoading]);
+        if (isLoading || !isAuthenticated) return;
 
-    // Escuchar eventos de actualización del carrito
-    useEffect(() => {
-        if (!isAuthenticated) return;
-        
-        const handleCartUpdate = () => {
-            updateCartCount();
+        // Carga inicial (diferida: no se llama a setState de forma síncrona en el efecto)
+        const timer = window.setTimeout(updateCartCount, 0);
+        window.addEventListener('cartUpdated', updateCartCount);
+        return () => {
+            window.clearTimeout(timer);
+            window.removeEventListener('cartUpdated', updateCartCount);
         };
+    }, [isAuthenticated, isLoading, updateCartCount]);
 
-        window.addEventListener('cartUpdated', handleCartUpdate);
-        return () => window.removeEventListener('cartUpdated', handleCartUpdate);
-    }, [isAuthenticated, updateCartCount]);
-    
+    // Sin sesión no hay carrito que contar
+    const visibleCartCount = isAuthenticated ? cartItemCount : 0;
+
     return (
         <header className="w-full flex justify-center bg-white dark:bg-muted/30 z-50 shadow-md">
             <nav className="max-w-[1440px] w-full py-4 px-6" aria-label="Navegación principal">
@@ -127,10 +119,10 @@ export default function Navbar() {
                                         </DropdownMenuItem>
                                         {user?.is_admin && (
                                             <DropdownMenuItem asChild>
-                                                <Link href="/admin/productos" className="flex items-center cursor-pointer">
+                                                <a href={adminUrl(ADMIN_ROUTES.home)} className="flex items-center cursor-pointer">
                                                     <User className="mr-2 h-4 w-4" />
                                                     Panel Admin
-                                                </Link>
+                                                </a>
                                             </DropdownMenuItem>
                                         )}
                                         <DropdownMenuSeparator />
@@ -156,12 +148,12 @@ export default function Navbar() {
                                 className="relative text-white hover:bg-white/10 hover:text-white">
                                 <Link href="/carrito" aria-label="Ver carrito de compras">
                                     <ShoppingCart className="w-6 h-6 text-gray-500" />
-                                    {cartItemCount > 0 && (
+                                    {visibleCartCount > 0 && (
                                         <Badge 
                                             className="absolute -top-1 -right-1 h-5 w-5 flex items-center justify-center p-0 text-xs"
                                             variant="destructive"
                                         >
-                                            {cartItemCount > 99 ? '99+' : cartItemCount}
+                                            {visibleCartCount > 99 ? '99+' : visibleCartCount}
                                         </Badge>
                                     )}
                                 </Link>
@@ -219,10 +211,10 @@ export default function Navbar() {
                                     </DropdownMenuItem>
                                     {user?.is_admin && (
                                         <DropdownMenuItem asChild>
-                                            <Link href="/admin/productos" className="flex items-center cursor-pointer">
+                                            <a href={adminUrl(ADMIN_ROUTES.home)} className="flex items-center cursor-pointer">
                                                 <User className="mr-2 h-4 w-4" />
                                                 Panel Admin
-                                            </Link>
+                                            </a>
                                         </DropdownMenuItem>
                                     )}
                                     <DropdownMenuSeparator />
@@ -248,12 +240,12 @@ export default function Navbar() {
                             className="relative text-white hover:bg-white/10 hover:text-white h-11 w-11">
                             <Link href="/carrito" aria-label="Ver carrito de compras">
                                 <ShoppingCart className="w-6 h-6 text-gray-500" />
-                                {cartItemCount > 0 && (
+                                {visibleCartCount > 0 && (
                                     <Badge 
                                         className="absolute -top-1 -right-1 h-5 w-5 flex items-center justify-center p-0 text-xs"
                                         variant="destructive"
                                     >
-                                        {cartItemCount > 99 ? '99+' : cartItemCount}
+                                        {visibleCartCount > 99 ? '99+' : visibleCartCount}
                                     </Badge>
                                 )}
                             </Link>

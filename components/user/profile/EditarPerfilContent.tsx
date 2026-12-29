@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import UserController from '@/lib/UserController';
@@ -22,6 +22,8 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { toast } from 'sonner';
+import { getErrorMessage, isAuthError, showApiError } from '@/lib/ApiErrors';
+import { loginPath } from '@/lib/Hosts';
 import {
   User,
   Mail,
@@ -37,7 +39,7 @@ import {
 
 export default function EditarPerfilContent() {
   const router = useRouter();
-  const { user, isAuthenticated, isLoading: authLoading, logout } = useAuth();
+  const { isAuthenticated, isLoading: authLoading, logout } = useAuth();
   const [profileData, setProfileData] = useState<UserResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -57,37 +59,39 @@ export default function EditarPerfilContent() {
   // Estado para suspender cuenta
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
 
-  useEffect(() => {
-    if (!authLoading && !isAuthenticated) {
-      toast.info('Inicia sesión para editar tu perfil');
-      router.push('/login');
-      return;
-    }
-
-    if (isAuthenticated) {
-      loadProfileData();
-    }
-  }, [isAuthenticated, authLoading]);
-
-  const loadProfileData = async () => {
+  const loadProfileData = useCallback(async () => {
     try {
       const response = await UserController.getMyProfile();
       setProfileData(response.data);
       setFullName(response.data.full_name);
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error al cargar perfil:', error);
-      
-      if (error.response?.status === 401 || error.response?.data?.error === 'AUTHENTICATION_REQUIRED') {
-        toast.error('Sesión expirada. Por favor, inicia sesión nuevamente');
-        router.push('/login');
-      } else {
-        toast.error('Error al cargar tu perfil');
+      // En 401 el interceptor intenta renovar la sesión y, si no puede, redirige a /login
+      if (!isAuthError(error)) {
+        toast.error(getErrorMessage(error, 'Error al cargar tu perfil'));
         router.push('/perfil');
       }
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [router]);
+
+  const hasLoadedRef = useRef(false);
+
+  useEffect(() => {
+    if (authLoading) return;
+
+    if (!isAuthenticated) {
+      toast.info('Inicia sesión para editar tu perfil');
+      router.push(loginPath('/perfil/editar'));
+      return;
+    }
+
+    if (!hasLoadedRef.current) {
+      hasLoadedRef.current = true;
+      void loadProfileData();
+    }
+  }, [isAuthenticated, authLoading, router, loadProfileData]);
 
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -110,17 +114,9 @@ export default function EditarPerfilContent() {
       
       setProfileData(response.data);
       toast.success('Perfil actualizado correctamente');
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error al actualizar perfil:', error);
-      
-      if (error.response?.status === 401) {
-        toast.error('Sesión expirada');
-        router.push('/login');
-      } else if (error.response?.data?.error === 'VALIDATION_ERROR') {
-        toast.error('El nombre debe tener al menos 2 caracteres');
-      } else {
-        toast.error('Error al actualizar el perfil');
-      }
+      if (!isAuthError(error)) showApiError(error, 'Error al actualizar el perfil');
     } finally {
       setIsUpdatingProfile(false);
     }
@@ -135,8 +131,14 @@ export default function EditarPerfilContent() {
       return;
     }
 
-    if (newPassword.length < 8) {
-      toast.error('La nueva contraseña debe tener al menos 8 caracteres');
+    // Mismas reglas que el backend (schemas/users.py → validate_password)
+    if (newPassword.length < 8 || newPassword.length > 100) {
+      toast.error('La nueva contraseña debe tener entre 8 y 100 caracteres');
+      return;
+    }
+
+    if (!/[0-9]/.test(newPassword) || !/[A-Z]/.test(newPassword) || !/[a-z]/.test(newPassword)) {
+      toast.error('La nueva contraseña debe incluir al menos un número, una mayúscula y una minúscula');
       return;
     }
 
@@ -164,24 +166,10 @@ export default function EditarPerfilContent() {
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error al cambiar contraseña:', error);
-      
-      if (error.response?.status === 401) {
-        toast.error('Sesión expirada');
-        router.push('/login');
-      } else if (error.response?.data?.error === 'INVALID_PASSWORD') {
-        toast.error('La contraseña actual es incorrecta');
-      } else if (error.response?.data?.error === 'VALIDATION_ERROR') {
-        const details = error.response?.data?.details;
-        if (details && details.length > 0) {
-          toast.error(details[0].message);
-        } else {
-          toast.error('Error de validación en la contraseña');
-        }
-      } else {
-        toast.error('Error al cambiar la contraseña');
-      }
+      // INVALID_PASSWORD, VALIDATION_ERROR (un toast por campo), etc.
+      if (!isAuthError(error)) showApiError(error, 'Error al cambiar la contraseña');
     } finally {
       setIsChangingPassword(false);
     }
@@ -193,19 +181,12 @@ export default function EditarPerfilContent() {
       await UserController.deleteMyAccount();
       
       toast.success('Cuenta suspendida. Esperamos verte pronto.');
-      logout();
-      router.push('/');
-    } catch (error: any) {
+      // logout() limpia la sesión y redirige a /login
+      await logout();
+    } catch (error) {
       console.error('Error al suspender cuenta:', error);
-      
-      if (error.response?.status === 401) {
-        toast.error('Sesión expirada');
-        router.push('/login');
-      } else if (error.response?.data?.error === 'PENDING_ORDERS') {
-        toast.error('No puedes suspender tu cuenta mientras tengas órdenes pendientes');
-      } else {
-        toast.error('Error al suspender la cuenta');
-      }
+      // PENDING_ORDERS trae la cantidad de órdenes en el mensaje del backend
+      if (!isAuthError(error)) toast.error(getErrorMessage(error, 'Error al suspender la cuenta'));
     } finally {
       setIsDeletingAccount(false);
     }

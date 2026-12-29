@@ -129,24 +129,17 @@ export interface UpdateCartItemRequest {
 }
 
 // ==================== ERRORS ====================
-export type CartErrorCode =
-  | "CART_NOT_FOUND"
+// Códigos y mensajes en lib/ApiErrors.ts (una sola fuente).
+export type CartErrorCode = Extract<
+  import("@/lib/ApiErrors").ApiErrorCode,
   | "ITEM_NOT_FOUND"
   | "PRODUCT_NOT_FOUND"
+  | "PROTOCOL_NOT_FOUND"
+  | "PROTOCOL_ALREADY_OWNED"
   | "INSUFFICIENT_STOCK"
-  | "INVALID_QUANTITY"
-  | "UNAUTHORIZED"
+  | "EMPTY_CART"
   | "AUTHENTICATION_REQUIRED"
-  | "VALIDATION_ERROR";
+  | "VALIDATION_ERROR"
+>;
 
-export interface CartApiError {
-  success: false;
-  status_code: number;
-  message: string;
-  error: CartErrorCode;
-}
-
-// Estructura con wrapper detail (como viene de la API)
-export interface CartApiErrorWrapper {
-  detail: CartApiError;
-}
+export type CartApiError = import("@/lib/ApiErrors").ApiErrorBody;

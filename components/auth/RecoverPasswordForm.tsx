@@ -7,14 +7,11 @@ import {
     FieldGroup,
     FieldLabel,
     FieldDescription,
-    FieldSeparator,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { useRouter } from "next/navigation"
-import { useState } from "react"
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
-import { Loader2, Eye, EyeOff } from "lucide-react"
+import { Loader2 } from "lucide-react"
 import Link from "next/link"
 import { Card, CardContent } from "@/components/ui/card"
 
@@ -30,9 +27,7 @@ interface RecoverPasswordProp {
     isLoading?: boolean;
     error?: string | null;
 }
-export default function RecoverPasswordForm({className, onSubmit, isLoading, error }: RecoverPasswordProp) { // any temporal
-
-    const router = useRouter();
+export default function RecoverPasswordForm({className, onSubmit, isLoading, error }: RecoverPasswordProp) {
     const form = useForm<z.infer<typeof formSchema>>({
         resolver: zodResolver(formSchema),
         defaultValues:{

@@ -1,6 +1,6 @@
 "use client"
 
-import { use, useState, useEffect } from 'react';
+import { use, useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import UserController from '@/lib/UserController';
 import { formatDate } from '@/lib/dateUtils';
@@ -49,6 +49,8 @@ import {
   Package,
 } from 'lucide-react';
 
+import { getErrorCode, getErrorMessage, getErrorStatus, isAuthError } from '@/lib/ApiErrors';
+import { ADMIN_ROUTES } from '@/lib/Hosts';
 interface UserDetailContentProps {
   params: Promise<{ id: string }>;
 }
@@ -60,34 +62,33 @@ export default function UserDetailContent({ params }: UserDetailContentProps) {
   const [isLoading, setIsLoading] = useState(true);
   const [isUpdating, setIsUpdating] = useState(false);
 
-  useEffect(() => {
-    loadUserData();
-  }, [resolvedParams.id]);
 
-  const loadUserData = async () => {
-    setIsLoading(true);
-    try {
-      const response = await UserController.getUserById(resolvedParams.id);
-      setUserData(response.data);
-    } catch (error: any) {
-      console.error('Error al cargar usuario:', error);
+  const loadUserData = useCallback(
+    () =>
+      (async () => {
+        setIsLoading(true);
+        const response = await UserController.getUserById(resolvedParams.id);
+        setUserData(response.data);
+      })()
+        .catch((error) => {
+          console.error('Error al cargar usuario:', error);
       
-      if (error.response?.status === 401) {
-        toast.error('Sesión expirada');
-        router.push('/login');
-      } else if (error.response?.status === 403) {
-        toast.error('No tienes permisos para ver esta información');
-        router.push('/admin/users');
-      } else if (error.response?.status === 404) {
-        toast.error('Usuario no encontrado');
-        router.push('/admin/users');
-      } else {
-        toast.error('Error al cargar usuario');
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  };
+          // En 401 el interceptor renueva la sesión o redirige a /login
+          if (!isAuthError(error)) {
+            toast.error(getErrorMessage(error, 'Error al cargar usuario'));
+            const status = getErrorStatus(error);
+            if (status === 403 || status === 404) router.push(ADMIN_ROUTES.users);
+          }
+        })
+        .finally(() => {
+          setIsLoading(false);
+        }),
+    [resolvedParams.id, router],
+  );
+
+  useEffect(() => {
+    void loadUserData();
+  }, [loadUserData]);
 
   const handleToggleActive = async () => {
     if (!userData) return;
@@ -97,8 +98,8 @@ export default function UserDetailContent({ params }: UserDetailContentProps) {
       await UserController.updateUser(userData.id, { is_active: !userData.is_active });
       toast.success(userData.is_active ? 'Usuario desactivado' : 'Usuario activado');
       await loadUserData();
-    } catch (error: any) {
-      if (error.response?.data?.error === 'CANNOT_DEMOTE_SELF') {
+    } catch (error) {
+      if (getErrorCode(error) === 'CANNOT_DEMOTE_SELF') {
         toast.error('No puedes desactivarte a ti mismo');
       } else {
         toast.error('Error al actualizar usuario');
@@ -116,8 +117,8 @@ export default function UserDetailContent({ params }: UserDetailContentProps) {
       await UserController.updateUser(userData.id, { is_admin: !userData.is_admin });
       toast.success(userData.is_admin ? 'Permisos de administrador removidos' : 'Usuario promovido a administrador');
       await loadUserData();
-    } catch (error: any) {
-      if (error.response?.data?.error === 'CANNOT_DEMOTE_SELF') {
+    } catch (error) {
+      if (getErrorCode(error) === 'CANNOT_DEMOTE_SELF') {
         toast.error('No puedes quitarte tus propios permisos de administrador');
       } else {
         toast.error('Error al actualizar usuario');
@@ -135,8 +136,8 @@ export default function UserDetailContent({ params }: UserDetailContentProps) {
       await UserController.updateUser(userData.id, { email_verified: true });
       toast.success('Email verificado manualmente');
       await loadUserData();
-    } catch (error: any) {
-      toast.error('Error al verificar email');
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Error al verificar email'));
     } finally {
       setIsUpdating(false);
     }
@@ -149,11 +150,11 @@ export default function UserDetailContent({ params }: UserDetailContentProps) {
     try {
       await UserController.deleteUser(userData.id);
       toast.success('Usuario eliminado permanentemente');
-      router.push('/admin/users');
-    } catch (error: any) {
-      if (error.response?.data?.error === 'CANNOT_DELETE_ADMIN') {
+      router.push(ADMIN_ROUTES.users);
+    } catch (error) {
+      if (getErrorCode(error) === 'CANNOT_DELETE_ADMIN') {
         toast.error('No puedes eliminar administradores');
-      } else if (error.response?.data?.error === 'CANNOT_DELETE_SELF') {
+      } else if (getErrorCode(error) === 'CANNOT_DELETE_SELF') {
         toast.error('No puedes eliminarte a ti mismo');
       } else {
         toast.error('Error al eliminar usuario');
@@ -173,7 +174,7 @@ export default function UserDetailContent({ params }: UserDetailContentProps) {
           <CardContent className="flex flex-col items-center justify-center py-12">
             <AlertTriangle className="h-12 w-12 text-destructive mb-4" />
             <p className="text-lg font-medium">No se pudo cargar el usuario</p>
-            <Button onClick={() => router.push('/admin/users')} className="mt-4">
+            <Button onClick={() => router.push(ADMIN_ROUTES.users)} className="mt-4">
               Volver a la Lista
             </Button>
           </CardContent>
@@ -189,7 +190,7 @@ export default function UserDetailContent({ params }: UserDetailContentProps) {
         <Button
           variant="ghost"
           size="icon"
-          onClick={() => router.push('/admin/users')}
+          onClick={() => router.push(ADMIN_ROUTES.users)}
         >
           <ArrowLeft className="h-5 w-5" />
         </Button>
@@ -402,7 +403,7 @@ export default function UserDetailContent({ params }: UserDetailContentProps) {
                       permanentemente a <strong>{userData.full_name}</strong>?
                     </p>
                     <p className="font-semibold text-destructive">
-                      Se recomienda usar "Desactivar" en su lugar.
+                      Se recomienda usar &quot;Desactivar&quot; en su lugar.
                     </p>
                   </AlertDialogDescription>
                 </AlertDialogHeader>

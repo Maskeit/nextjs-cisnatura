@@ -131,30 +131,6 @@ export interface CreateOrderResponse {
   data: Order;
 }
 
-export interface CreatePaymentResponse {
-  success: boolean;
-  status_code: number;
-  message: string;
-  data: {
-    checkout_url: string;
-    sandbox_url: string;
-    payment_id: string;
-    amount: number;
-    currency: string;
-  };
-}
-
-export interface CreatePaymentFromCartResponse {
-  success: boolean;
-  status_code: number;
-  message: string;
-  data: {
-    preference_id: string;
-    checkout_url: string;
-    sandbox_url: string;
-  };
-}
-
 export interface OrderAdminResponse {
   success: boolean;
   status_code: number;

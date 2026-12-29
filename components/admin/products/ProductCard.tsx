@@ -5,7 +5,7 @@ import Image from 'next/image';
 import { Product } from '@/interfaces/Products';
 import { Card, CardContent, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Edit, Trash2, Eye, EyeOff } from 'lucide-react';
+import { Edit, Trash2 } from 'lucide-react';
 import { ProductEdit } from './ProductEdit';
 import {
   AlertDialog,
@@ -20,6 +20,7 @@ import {
 import { toast } from 'sonner';
 import ProductController from '@/lib/ProductController';
 
+import { getErrorMessage } from '@/lib/ApiErrors';
 interface ProductCardProps {
   product: Product;
   onProductUpdated?: () => void;
@@ -53,9 +54,9 @@ export default function ProductCard({ product, onProductUpdated }: ProductCardPr
       toast.success('Producto eliminado correctamente');
       if (onProductUpdated) onProductUpdated();
       setIsDeleteDialogOpen(false);
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error al eliminar producto:', error);
-      const errorMessage = error.response?.data?.message || 'Error al eliminar el producto';
+      const errorMessage = getErrorMessage(error, 'Error al eliminar el producto');
       toast.error(errorMessage);
     } finally {
       setIsDeleting(false);
@@ -171,7 +172,7 @@ export default function ProductCard({ product, onProductUpdated }: ProductCardPr
               <li>Toda la información relacionada</li>
             </ul>
             <div className="text-destructive font-medium">
-              Producto: "<strong>{product.name}</strong>"
+              Producto: &quot;<strong>{product.name}</strong>&quot;
             </div>
           </AlertDialogDescription>
         </AlertDialogHeader>

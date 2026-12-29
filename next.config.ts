@@ -8,8 +8,35 @@ import path from "path";
 // server.js y .next/ directamente en .next/standalone/.
 const projectRoot = path.join(__dirname);
 
+// En desarrollo Next bloquea los recursos de /_next pedidos desde un host distinto
+// a localhost. El panel se prueba en admin.localhost:3000 (NEXT_PUBLIC_ADMIN_URL).
+const devAdminHost = (() => {
+  try {
+    return new URL(process.env.NEXT_PUBLIC_ADMIN_URL ?? "").hostname;
+  } catch {
+    return "admin.localhost";
+  }
+})();
+
+// Imágenes servidas por la API del entorno que se está compilando (p. ej. staging)
+const apiImagePatterns = (() => {
+  try {
+    const url = new URL(process.env.NEXT_PUBLIC_API_URL ?? "");
+    const base = url.pathname.replace(/\/+$/, "");
+    return ["products", "protocols"].map((folder) => ({
+      protocol: url.protocol === "http:" ? ("http" as const) : ("https" as const),
+      hostname: url.hostname,
+      port: url.port,
+      pathname: `${base}/static/${folder}/**`,
+    }));
+  } catch {
+    return [];
+  }
+})();
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  allowedDevOrigins: [devAdminHost, "*.localhost"],
   output: 'standalone',
   outputFileTracingRoot: projectRoot,
   // Turbopack (build por defecto en Next 16) debe usar la misma raíz.
@@ -22,6 +49,7 @@ const nextConfig: NextConfig = {
   // Configuración de imágenes para desarrollo y producción
   images: {
     remotePatterns: [
+      ...apiImagePatterns,
       // Desarrollo local
       {
         protocol: 'http',

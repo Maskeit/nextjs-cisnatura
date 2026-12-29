@@ -1,33 +1,60 @@
 import { api } from '@/lib/api';
 import { cookieStorage } from '@/lib/cookies';
-import { UserRegister, UserLogin, UserResponse, LoginResponse, RegisterResponse, VerifyEmailResponse, ResendVerificationResponse, UserRecoverPassowordRequest, VerifyEmailResetResponse, UserRestePasswordResponse } from '@/interfaces/User';
+import { clearSession } from '@/lib/session';
+import type {
+    UserRegister,
+    UserLogin,
+    UserResponse,
+    LoginResponse,
+    RegisterResponse,
+    RefreshResponse,
+    SessionUser,
+    VerifyEmailResponse,
+    ResendVerificationResponse,
+    UserRecoverPassowordRequest,
+    VerifyEmailResetResponse,
+    UserRestePasswordResponse,
+} from '@/interfaces/User';
 
 export const AuthAPI = {
-    // Registro y Verificación
+    // ==================== REGISTRO Y VERIFICACIÓN ====================
+
     async register(data: UserRegister): Promise<RegisterResponse> {
-        const response = await api.post('/auth/register', data);
+        const response = await api.post<RegisterResponse>('/auth/register', data);
         return response.data;
     },
 
     async verifyEmail(data: { token: string }): Promise<VerifyEmailResponse> {
-        const response = await api.post('/auth/verify-email', data);
+        const response = await api.post<VerifyEmailResponse>('/auth/verify-email', data);
         return response.data;
     },
 
     async resendVerification(data: { email: string }): Promise<ResendVerificationResponse> {
-        const response = await api.post('/auth/resend-verification', data);
+        const response = await api.post<ResendVerificationResponse>('/auth/resend-verification', data);
         return response.data;
     },
 
-    // Autenticación
+    // ==================== SESIÓN ====================
+
     async login(data: UserLogin): Promise<LoginResponse> {
-        const response = await api.post('/auth/login', data);
+        const response = await api.post<LoginResponse>('/auth/login', data);
         return response.data;
     },
 
-    // Login con Google (Firebase)
+    /** El backend valida el ID token de Firebase y emite su propia sesión. */
     async loginWithGoogle(data: { firebase_token: string }): Promise<LoginResponse> {
-        const response = await api.post('/auth/google-login', data);
+        const response = await api.post<LoginResponse>('/auth/google-login', data);
+        return response.data;
+    },
+
+    /** Renovación manual (el interceptor de lib/api.ts ya lo hace en los 401). */
+    async refresh(): Promise<RefreshResponse> {
+        const refreshToken = cookieStorage.getRefreshToken();
+        const response = await api.post<RefreshResponse>(
+            '/auth/refresh',
+            refreshToken ? { refresh_token: refreshToken } : {},
+        );
+        cookieStorage.setAuth(response.data.data);
         return response.data;
     },
 
@@ -36,75 +63,89 @@ export const AuthAPI = {
         return response.data;
     },
 
-    async getMe(token: string): Promise<UserResponse> {
-        const response = await api.get('/auth/me', {
-            headers: {
-                Authorization: `Bearer ${token}`,
-            },
-        });
+    /** GET /auth/me responde sin envoltorio {success, data}. */
+    async getMe(token?: string): Promise<UserResponse> {
+        const response = await api.get<UserResponse>('/auth/me', token
+            ? { headers: { Authorization: `Bearer ${token}` } }
+            : undefined);
         return response.data;
     },
 
-    // =============== SOLICITA RECUPERAR CUENTA ===============
-    // solicitar cambio de contrasena
-    async recoverPassword(data: { email: string }): Promise<UserRecoverPassowordRequest> {
-        const response = await api.post('/auth/recover-password', data);
-        return response.data
-    },
-    //verificar el email con token valido
-    async verifyEmailRecover(data: { token: string }): Promise<VerifyEmailResetResponse> {
-        const response = await api.post('/auth/validate-email-reset', data)
-        return response.data;
-    },
-    //form para cambiar la contrasena
-    async resetPassword(data: { token: string, new_password: string }): Promise<UserRestePasswordResponse> {
-        const response = await api.post('/auth/reset-password', data);
-        return response.data;
+    /** Guarda la sesión que devuelven login y google-login. */
+    saveSession(data: LoginResponse['data']): void {
+        cookieStorage.setAuth(data, data.user);
     },
 
-    // Helpers para tokens
-    setAuthToken(token: string) {
-        api.defaults.headers.common['Authorization'] = `Bearer ${token}`;
-    },
-
-    removeAuthToken() {
-        delete api.defaults.headers.common['Authorization'];
-    },
-
-    // Helper completo para cerrar sesión
-    async logoutAndClear(): Promise<void> {
+    /**
+     * Flujo completo de Google: popup de Firebase → /auth/google-login → guarda la sesión.
+     * El backend crea la cuenta si no existe y siempre abre sesión.
+     * Si el backend rechaza el token, también se cierra la sesión de Firebase.
+     * Lanza el error de Firebase (con `code`) o el de axios.
+     */
+    async signInWithGoogle(): Promise<LoginResponse['data']> {
+        // Import diferido: Firebase solo se descarga al pulsar el botón
+        const { loginWithGoogle, signOutFirebase } = await import('@/lib/Firebase');
+        const googleAuthData = await loginWithGoogle();
         try {
-            // Intentar hacer logout en el backend
+            const response = await this.loginWithGoogle({ firebase_token: googleAuthData.firebaseToken });
+            this.saveSession(response.data);
+            return response.data;
+        } catch (error) {
+            await signOutFirebase();
+            throw error;
+        }
+    },
+
+    // ==================== RECUPERACIÓN DE CONTRASEÑA ====================
+
+    async recoverPassword(data: { email: string }): Promise<UserRecoverPassowordRequest> {
+        const response = await api.post<UserRecoverPassowordRequest>('/auth/recover-password', data);
+        return response.data;
+    },
+
+    async verifyEmailRecover(data: { token: string }): Promise<VerifyEmailResetResponse> {
+        const response = await api.post<VerifyEmailResetResponse>('/auth/validate-email-reset', data);
+        return response.data;
+    },
+
+    async resetPassword(data: { token: string; new_password: string }): Promise<UserRestePasswordResponse> {
+        const response = await api.post<UserRestePasswordResponse>('/auth/reset-password', data);
+        return response.data;
+    },
+
+    // ==================== HELPERS ====================
+
+    /**
+     * Cierre de sesión centralizado (no redirige; eso lo decide quien llama):
+     * 1. Logout en el backend (revoca tokens y borra cookies HttpOnly).
+     * 2. signOut de Firebase si el usuario entró con Google.
+     * 3. Limpia cookies legibles y datos de checkout.
+     */
+    async logoutAndClear(): Promise<void> {
+        const user = cookieStorage.getUser();
+        try {
             await this.logout();
         } catch (error) {
             console.error('Error al cerrar sesión en el backend:', error);
-        } finally {
-            // Limpiar tokens de las cookies y axios siempre
-            this.removeAuthToken();
-            cookieStorage.clearAuth();
+        }
 
-            // Limpiar localStorage relacionado con checkout/carrito
-            if (typeof window !== 'undefined') {
-                localStorage.removeItem('selected_address_id');
-                localStorage.removeItem('last_order_id');
+        if (user?.auth_provider === 'google') {
+            try {
+                // Import diferido: Firebase solo se carga si hace falta
+                const { signOutFirebase } = await import('@/lib/Firebase');
+                await signOutFirebase();
+            } catch (error) {
+                console.error('Error al cerrar sesión de Firebase:', error);
             }
         }
+
+        clearSession();
     },
 
-    // Helper para inicializar axios con el token de las cookies
-    initializeAuth(): void {
-        const token = cookieStorage.getAccessToken();
-        if (token) {
-            this.setAuthToken(token);
-        }
-    },
-
-    // Helper para obtener el usuario actual de las cookies
-    getCurrentUser(): UserResponse | null {
+    getCurrentUser(): SessionUser | null {
         return cookieStorage.getUser();
     },
 
-    // Helper para verificar si está autenticado
     isAuthenticated(): boolean {
         return cookieStorage.isAuthenticated();
     },

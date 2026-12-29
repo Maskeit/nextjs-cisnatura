@@ -10,6 +10,8 @@ import { Badge } from "@/components/ui/badge";
 import { ShoppingCart, Loader2, BookOpen, Clock, BookOpenCheck } from "lucide-react";
 import CartController from "@/lib/CartController";
 import { toast } from "sonner";
+import { getErrorMessage, isAuthError } from "@/lib/ApiErrors";
+import { loginPath } from "@/lib/Hosts";
 
 interface ProtocolCardProps {
   protocolo: ProtocolListItem;
@@ -44,22 +46,19 @@ export const ProtocolCard = ({ protocolo, isOwned = false }: ProtocolCardProps) 
         toast.success("Protocolo agregado al carrito");
         window.dispatchEvent(new Event("cartUpdated"));
       }
-    } catch (error: any) {
-      if (
-        error.response?.status === 401 ||
-        error.response?.data?.error === "AUTHENTICATION_REQUIRED"
-      ) {
+    } catch (error) {
+      if (isAuthError(error)) {
+        const loginUrl = loginPath();
         toast.info("Inicia sesión para agregar productos a tu carrito", {
           action: {
             label: "Iniciar sesión",
-            onClick: () => router.push("/login"),
+            onClick: () => router.push(loginUrl),
           },
         });
-        setTimeout(() => router.push("/login"), 2000);
-      } else if (error.response?.data?.message) {
-        toast.error(error.response.data.message);
+        setTimeout(() => router.push(loginUrl), 2000);
       } else {
-        toast.error("Error al agregar el protocolo al carrito");
+        // PROTOCOL_ALREADY_OWNED, PROTOCOL_NOT_FOUND, etc.
+        toast.error(getErrorMessage(error, "Error al agregar el protocolo al carrito"));
       }
     } finally {
       setIsAdding(false);

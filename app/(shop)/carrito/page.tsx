@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import CartController from '@/lib/CartController';
-import { Cart } from '@/interfaces/Cart';
+import type { Cart, CartItem as CartItemData } from '@/interfaces/Cart';
+import { getErrorMessage, isAuthError } from '@/lib/ApiErrors';
 import CartItem from '@/components/cart/CartItem';
 import CartSummary from '@/components/cart/CartSummary';
 import { Button } from '@/components/ui/button';
@@ -36,61 +37,56 @@ export default function CarritoPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isClearing, setIsClearing] = useState(false);
 
+  // isLoading empieza en true. El setState va en callbacks de la promesa (asíncronos):
+  // llamar a fetchCart desde el efecto no provoca renders en cascada.
+  const fetchCart = useCallback(
+    () =>
+      CartController.getCart()
+        .then((response) => {
+          if (response.success) setCart(response.data);
+        })
+        .catch((error) => {
+          console.error('Error al cargar el carrito:', error);
+          if (isAuthError(error)) {
+            toast.info('Inicia sesión para ver tu carrito');
+            router.push('/login?redirect=/carrito');
+          } else {
+            toast.error(getErrorMessage(error, 'Error al cargar el carrito'));
+          }
+        })
+        .finally(() => setIsLoading(false)),
+    [router],
+  );
+
   useEffect(() => {
-    fetchCart();
-  }, []);
+    void fetchCart();
+  }, [fetchCart]);
 
-  const fetchCart = async () => {
-    setIsLoading(true);
-    try {
-      const response = await CartController.getCart();
-      if (response.success) {
-        setCart(response.data);
-      }
-    } catch (error: any) {
-      console.error('Error al cargar el carrito:', error);
-      
-      // Si el error es 401 o AUTHENTICATION_REQUIRED, redirigir a login
-      if (error.response?.status === 401 || error.response?.data?.error === 'AUTHENTICATION_REQUIRED') {
-        toast.info('Inicia sesión para ver tu carrito');
-        router.push('/login');
-      } else {
-        toast.error('Error al cargar el carrito');
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleUpdateQuantity = async (item: any, quantity: number) => {
+  const handleUpdateQuantity = async (item: CartItemData, quantity: number) => {
     try {
       const itemId = item.item_type === 'protocol' ? item.protocol_id : item.product_id;
+      if (itemId == null) return;
       const response = await CartController.updateItem(itemId, { quantity }, item.item_type);
       if (response.success) {
         setCart(response.data);
         // Disparar evento para actualizar el contador del navbar
         window.dispatchEvent(new Event('cartUpdated'));
       }
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error al actualizar cantidad:', error);
-      
-      if (error.response?.data?.message) {
-        toast.error(error.response.data.message);
-      } else {
-        toast.error('Error al actualizar la cantidad');
-      }
-      
+      toast.error(getErrorMessage(error, 'Error al actualizar la cantidad'));
+
       // Recargar el carrito para mantener consistencia
       fetchCart();
     }
   };
 
-  const handleRemoveItem = async (item: any) => {
+  const handleRemoveItem = async (item: CartItemData) => {
     try {
       const response = await CartController.removeItemByType(
         item.item_type,
-        item.product_id,
-        item.protocol_id
+        item.product_id ?? undefined,
+        item.protocol_id ?? undefined
       );
       if (response.success) {
         setCart(response.data);
@@ -99,7 +95,7 @@ export default function CarritoPage() {
       }
     } catch (error) {
       console.error('Error al eliminar producto:', error);
-      toast.error('Error al eliminar el producto');
+      toast.error(getErrorMessage(error, 'Error al eliminar el producto'));
       fetchCart();
     }
   };
@@ -116,7 +112,7 @@ export default function CarritoPage() {
       }
     } catch (error) {
       console.error('Error al vaciar el carrito:', error);
-      toast.error('Error al vaciar el carrito');
+      toast.error(getErrorMessage(error, 'Error al vaciar el carrito'));
     } finally {
       setIsClearing(false);
     }

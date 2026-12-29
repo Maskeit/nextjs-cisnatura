@@ -1,22 +1,15 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useState, useEffect } from "react";
 import { Protocols } from "@/components/protocolos/Protocols";
 
+/**
+ * useSearchParams funciona en el render del servidor porque la página envuelve
+ * este componente en <Suspense>; no hace falta esperar a montar en el cliente.
+ */
 export default function ProtocolosClient() {
-  const [searchQuery, setSearchQuery] = useState("");
   const searchParams = useSearchParams();
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-    setSearchQuery(searchParams.get("q") || "");
-  }, [searchParams]);
-
-  if (!mounted) {
-    return null;
-  }
+  const searchQuery = searchParams.get("q") ?? "";
 
   return (
     <div className="flex flex-col min-h-screen px-3 md:px-6 pt-4 md:pt-8">
@@ -28,7 +21,8 @@ export default function ProtocolosClient() {
           </span>
         </h1>
       </div>
-      <Protocols searchQuery={searchQuery} />
+      {/* key: una búsqueda nueva reinicia página y filtros del listado */}
+      <Protocols key={searchQuery} searchQuery={searchQuery} />
     </div>
   );
 }

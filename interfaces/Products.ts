@@ -173,28 +173,24 @@ export interface DeleteProductResponse {
 }
 
 // ==================== ERRORS ====================
-export type AdminErrorCode =
+// Códigos y mensajes en lib/ApiErrors.ts (una sola fuente).
+export type AdminErrorCode = Extract<
+  import("@/lib/ApiErrors").ApiErrorCode,
+  | "ADMIN_REQUIRED"
   | "FORBIDDEN"
   | "PRODUCT_NOT_FOUND"
+  | "PRODUCT_HAS_ORDERS"
   | "CATEGORY_NOT_FOUND"
+  | "CATEGORY_HAS_PRODUCTS"
+  | "DUPLICATE_NAME"
   | "DUPLICATE_SLUG"
   | "VALIDATION_ERROR"
-  | "UNAUTHORIZED"
   | "AUTHENTICATION_REQUIRED"
   | "TOKEN_EXPIRED"
-  | "TOKEN_REVOKED";
+  | "TOKEN_REVOKED"
+>;
 
-export interface ApiError {
-  success: false;
-  status_code: number;
-  message: string;
-  error: AdminErrorCode;
-}
-
-// Estructura con wrapper detail (como viene de la API)
-export interface ApiErrorWrapper {
-  detail: ApiError;
-}
+export type ApiError = import("@/lib/ApiErrors").ApiErrorBody;
 
 // ==================== CATEGORIES ====================
 

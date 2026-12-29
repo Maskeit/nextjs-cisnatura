@@ -8,39 +8,43 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { CheckCircle2, Loader2, Package } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
 import PaymentController from '@/lib/PaymentController';
+import type { StripePaymentInfo } from '@/interfaces/Payment';
+import { getErrorMessage } from '@/lib/ApiErrors';
 
 function StripeSuccessContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [loading, setLoading] = useState(true);
-  const [paymentInfo, setPaymentInfo] = useState<any>(null);
-  const [error, setError] = useState<string | null>(null);
+  const sessionId = searchParams.get('session_id');
+  const [isFetching, setIsFetching] = useState(true);
+  const [paymentInfo, setPaymentInfo] = useState<StripePaymentInfo | null>(null);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+
+  // Sin session_id no hay nada que consultar: se deriva en el render
+  const loading = !!sessionId && isFetching;
+  const error = sessionId ? fetchError : 'No se encontró información de la sesión de pago';
 
   useEffect(() => {
-    const sessionId = searchParams.get('session_id');
-    
-    if (!sessionId) {
-      setError('No se encontró información de la sesión de pago');
-      setLoading(false);
-      return;
-    }
+    if (!sessionId) return;
+    let ignore = false;
 
-    // Obtener información de la sesión
     PaymentController.getStripeSession(sessionId)
       .then((info) => {
+        if (ignore) return;
         setPaymentInfo(info);
-        
-        // Limpiar localStorage
         localStorage.removeItem('selected_address_id');
+        // El webhook vacía el carrito: refrescar el contador del navbar
+        window.dispatchEvent(new Event('cartUpdated'));
       })
       .catch((err) => {
         console.error('Error al obtener información del pago:', err);
-        setError('No se pudo verificar el pago');
+        if (!ignore) setFetchError(getErrorMessage(err, 'No se pudo verificar el pago'));
       })
       .finally(() => {
-        setLoading(false);
+        if (!ignore) setIsFetching(false);
       });
-  }, [searchParams]);
+
+    return () => { ignore = true; };
+  }, [sessionId]);
 
   if (loading) {
     return (

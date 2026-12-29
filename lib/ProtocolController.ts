@@ -1,7 +1,9 @@
+import type { AxiosProgressEvent } from "axios";
 import { api } from "./api";
 import {
   Protocol,
   ProtocolDetailed,
+  ProtocolPhase,
   ProtocolUserAccess,
   ProtocolProgress,
   ProtocolCreate,
@@ -210,12 +212,12 @@ class ProtocolController {
   static adminCreatePhase = async (
     protocolId: number,
     data: ProtocolPhaseCreate
-  ): Promise<{ success: boolean; status_code: number; message: string; data: any }> => {
+  ): Promise<{ success: boolean; status_code: number; message: string; data: ProtocolPhase }> => {
     const response = await api.post<{
       success: boolean;
       status_code: number;
       message: string;
-      data: any;
+      data: ProtocolPhase;
     }>(`/protocols/admin/${protocolId}/phases`, data);
     return response.data;
   };
@@ -231,12 +233,12 @@ class ProtocolController {
     protocolId: number,
     phaseId: number,
     data: ProtocolPhaseUpdate
-  ): Promise<{ success: boolean; status_code: number; message: string; data: any }> => {
+  ): Promise<{ success: boolean; status_code: number; message: string; data: ProtocolPhase }> => {
     const response = await api.put<{
       success: boolean;
       status_code: number;
       message: string;
-      data: any;
+      data: ProtocolPhase;
     }>(`/protocols/admin/${protocolId}/phases/${phaseId}`, data);
     return response.data;
   };
@@ -336,7 +338,7 @@ class ProtocolController {
    */
   static uploadFile = async (
     file: File,
-    onUploadProgress?: (progressEvent: any) => void
+    onUploadProgress?: (progressEvent: AxiosProgressEvent) => void
   ): Promise<UploadProtocolFileResponse> => {
     const formData = new FormData();
     formData.append("file", file);

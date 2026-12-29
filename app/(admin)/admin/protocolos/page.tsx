@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from 'react';
 import { Protocols } from "@/components/admin/protocols/Protocols";
 import { ProtocolCreateDialog } from "@/components/admin/protocols/ProtocolCreate";
 import { Button } from "@/components/ui/button";
@@ -45,12 +45,12 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { generateSlug, cn } from "@/lib/utils";
 import { ProtocolCategory } from "@/interfaces/Protocol";
 import ProtocolController from "@/lib/ProtocolController";
 
+import { getErrorMessage } from '@/lib/ApiErrors';
 export default function AdminProtocolsPage() {
   const [filterPublished, setFilterPublished] = useState<
     "all" | "published" | "draft"
@@ -64,7 +64,6 @@ export default function AdminProtocolsPage() {
   const [isAddCategoryOpen, setIsAddCategoryOpen] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState("");
   const [newCategorySlug, setNewCategorySlug] = useState("");
-  const [newCategoryDescription, setNewCategoryDescription] = useState("");
   const [isAddingCategory, setIsAddingCategory] = useState(false);
   const [categories, setCategories] = useState<ProtocolCategory[]>([]);
   const [isLoadingCategories, setIsLoadingCategories] = useState(true);
@@ -74,31 +73,27 @@ export default function AdminProtocolsPage() {
   const [isDeletingCategory, setIsDeletingCategory] = useState(false);
 
   // Cargar categorías al montar el componente
+
+  const fetchCategories = useCallback(
+    () =>
+      (async () => {
+        setIsLoadingCategories(true);
+        const response = await ProtocolController.adminListCategories();
+        setCategories(response);
+      })()
+        .catch((error) => {
+          console.error("Error al cargar categorías:", error);
+          toast.error("Error al cargar las categorías");
+        })
+        .finally(() => {
+          setIsLoadingCategories(false);
+        }),
+    [],
+  );
+
   useEffect(() => {
-    fetchCategories();
-  }, []);
-
-  const fetchCategories = async () => {
-    setIsLoadingCategories(true);
-    try {
-      const response = await ProtocolController.adminListCategories();
-      setCategories(response);
-    } catch (error) {
-      console.error("Error al cargar categorías:", error);
-      toast.error("Error al cargar las categorías");
-    } finally {
-      setIsLoadingCategories(false);
-    }
-  };
-  const handleCategoryChange = (categoryId: string) => {
-    const id = categoryId === "0" ? undefined : parseInt(categoryId);
-    setSelectedCategory(id);
-  };
-
-  const clearFilters = () => {
-    setSelectedCategory(undefined);
-  };
-
+    void fetchCategories();
+  }, [fetchCategories]);
   const handleProtocolCreated = () => {
     setRefreshKey((k) => k + 1);
   };
@@ -130,20 +125,9 @@ export default function AdminProtocolsPage() {
 
       // Recargar lista de categorías
       fetchCategories();
-    } catch (error: any) {
+    } catch (error) {
       console.error("Error al agregar categoría:", error);
-      let errorMessage = "Error al agregar la categoría";
-
-      if (error.response?.data?.message) {
-        errorMessage = error.response.data.message;
-      } else if (error.response?.data?.detail) {
-        const errorDetail = error.response.data.detail;
-        if (typeof errorDetail === "object" && errorDetail.message) {
-          errorMessage = errorDetail.message;
-        } else if (typeof errorDetail === "string") {
-          errorMessage = errorDetail;
-        }
-      }
+      const errorMessage = getErrorMessage(error, "Error al agregar la categoría");
       toast.error(errorMessage);
     } finally {
       setIsAddingCategory(false);
@@ -165,22 +149,10 @@ export default function AdminProtocolsPage() {
 
       // Recargar lista de categorías
       fetchCategories();
-    } catch (error: any) {
+    } catch (error) {
       console.error("Error al eliminar categoría:", error);
 
-      let errorMessage = "Error al eliminar la categoría";
-
-      if (error.response?.data?.message) {
-        errorMessage = error.response.data.message;
-      } else if (error.response?.data?.detail) {
-        const errorDetail = error.response.data.detail;
-        if (typeof errorDetail === "object" && errorDetail.message) {
-          errorMessage = errorDetail.message;
-        } else if (typeof errorDetail === "string") {
-          errorMessage = errorDetail;
-        }
-      }
-
+      const errorMessage = getErrorMessage(error, "Error al eliminar la categoría");
       toast.error(errorMessage);
     } finally {
       setIsDeletingCategory(false);
@@ -369,7 +341,6 @@ export default function AdminProtocolsPage() {
                 setIsAddCategoryOpen(false);
                 setNewCategoryName("");
                 setNewCategorySlug("");
-                setNewCategoryDescription("");
               }}
               disabled={isAddingCategory}
             >

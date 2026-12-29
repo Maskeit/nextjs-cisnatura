@@ -23,18 +23,47 @@ export interface UserResponse {
     updated_at: string | null;
 }
 
+/**
+ * Usuario que devuelven /auth/login y /auth/google-login (subconjunto de UserResponse).
+ * Es lo que se guarda en la cookie `user_data` para la UI. No tomes decisiones de
+ * seguridad con estos campos: el backend valida la sesión y el rol.
+ */
+export interface SessionUser {
+    id: string;
+    email: string;
+    full_name: string;
+    email_verified: boolean;
+    is_admin: boolean;
+    /** Solo en /auth/google-login */
+    auth_provider?: string;
+    /** Solo en /auth/google-login */
+    profile_image?: string | null;
+}
+
+export interface SessionTokens {
+    access_token: string;
+    refresh_token: string;
+    token_type: string;
+    expires_in: number;
+}
+
 export interface LoginResponse {
     success: boolean;
     status_code: number;
     message: string;
-    data: {
-        access_token: string;
-        refresh_token: string;
-        token_type: string;
-        expires_in: number;
-        user: UserResponse;
+    data: SessionTokens & {
+        user: SessionUser;
+        /** Solo en /auth/google-login */
         is_new_user?: boolean;
     };
+}
+
+/** POST /auth/refresh */
+export interface RefreshResponse {
+    success: boolean;
+    status_code: number;
+    message: string;
+    data: SessionTokens;
 }
 
 export interface RegisterResponse {
@@ -65,39 +94,8 @@ export interface ResendVerificationResponse {
 }
 
 // ==================== ERROR TYPES ====================
-
-export interface ValidationErrorDetail {
-    field: string;
-    message: string;
-    type: string;
-    input: any;
-}
-
-// Estructura base de error (lo que viene dentro de detail)
-export interface BaseErrorResponse {
-    success: false;
-    status_code: number;
-    message: string;
-    error: string;
-}
-
-export interface ValidationErrorResponse extends BaseErrorResponse {
-    status_code: 400;
-    error: "VALIDATION_ERROR";
-    details: ValidationErrorDetail[];
-}
-
-export interface AuthErrorResponse extends BaseErrorResponse {
-    error: "AUTHENTICATION_REQUIRED" | "UNAUTHORIZED" | "FORBIDDEN" | "TOKEN_EXPIRED" | "TOKEN_REVOKED" | "INVALID_CREDENTIALS";
-}
-
-// Estructura completa de error de la API (con wrapper detail)
-export interface ApiErrorResponseWrapper {
-    detail: ValidationErrorResponse | AuthErrorResponse | BaseErrorResponse;
-}
-
-// Union type para manejar respuestas de error
-export type ApiErrorResponse = ValidationErrorResponse | AuthErrorResponse | BaseErrorResponse;
+// Los tipos y mensajes de error viven en lib/ApiErrors.ts (una sola fuente).
+export type { ApiErrorBody as ApiErrorResponse, ValidationErrorDetail, RawApiErrorResponse } from "@/lib/ApiErrors";
 
 // ==================== USER PROFILE TYPES ====================
 
@@ -161,6 +159,11 @@ export interface UserRecoverPassowordRequest {
     success: boolean;
     status_code: number;
     message: string;
+    data: {
+        user_id: string;
+        email: string;
+        email_verified: boolean;
+    };
 }
 export interface VerifyEmailResetResponse {
     success: boolean;
@@ -173,6 +176,9 @@ export interface UserRestePasswordResponse {
     success: boolean;
     status_code: number;
     message: string;
+    data: {
+        email: string;
+    };
 }
 // ==================== ADMIN USER TYPES ====================
 
@@ -286,10 +292,10 @@ export interface UserStatsResponse {
     };
 }
 
-// Error codes específicos de usuarios
-export type UserErrorCode =
+// Error codes específicos de usuarios (subconjunto de ApiErrorCode)
+export type UserErrorCode = Extract<
+    import("@/lib/ApiErrors").ApiErrorCode,
     | "AUTHENTICATION_REQUIRED"
-    | "UNAUTHORIZED"
     | "FORBIDDEN"
     | "INVALID_PASSWORD"
     | "PENDING_ORDERS"
@@ -300,4 +306,5 @@ export type UserErrorCode =
     | "CANNOT_DELETE_SELF"
     | "USER_NOT_FOUND"
     | "EMAIL_NOT_EXISTS"
-    | "VALIDATION_ERROR";
+    | "VALIDATION_ERROR"
+>;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
@@ -35,6 +35,36 @@ import {
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { getErrorMessage, getErrorStatus, isAuthError } from "@/lib/ApiErrors";
+
+/**
+ * Con sesión intenta leer el protocolo completo (solo si lo compró: si no, 403
+ * PROTOCOL_ACCESS_DENIED) y su progreso; si no, el detalle público.
+ */
+async function loadProtocolPage(slug: string, userId: string | null): Promise<{
+  protocol: ProtocolDetailed;
+  access: ProtocolUserAccess | null;
+  completed: Set<number>;
+}> {
+  if (userId) {
+    try {
+      const full = await ProtocolController.read(slug);
+      const myProtocols = await ProtocolController.getMyProtocols();
+      const access = myProtocols.find((p) => p.protocol_slug === slug) ?? null;
+
+      // Restaurar el progreso guardado en el servidor
+      const completed = new Set<number>();
+      const completedCount = access?.current_progress?.completed_phases ?? 0;
+      full.phases.slice(0, completedCount).forEach((p) => completed.add(p.order));
+
+      return { protocol: full, access, completed };
+    } catch (err) {
+      if (getErrorStatus(err) !== 403) throw err;
+    }
+  }
+  const pub = await ProtocolController.getBySlug(slug);
+  return { protocol: pub, access: null, completed: new Set() };
+}
 
 export default function ProtocolPage() {
   const params = useParams();
@@ -51,53 +81,32 @@ export default function ProtocolPage() {
   const [isSavingProgress, setIsSavingProgress] = useState(false);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
 
+  const userId = user?.id ?? null;
+
+  const fetchProtocol = useCallback(
+    () =>
+      loadProtocolPage(slug, userId)
+        .then(({ protocol: data, access, completed }) => {
+          setProtocol(data);
+          setUserAccess(access);
+          setCompletedOrders(completed);
+          if (access && data.phases.length > 0) {
+            setOpenPhases(new Set([data.phases[0].id]));
+          }
+        })
+        .catch((err) => {
+          toast.error(getErrorMessage(err, "Protocolo no encontrado"));
+          router.push("/protocolos");
+        })
+        .finally(() => setIsLoading(false)),
+    [slug, userId, router],
+  );
+
   useEffect(() => {
     if (slug && !isAuthLoading) {
-      fetchProtocol();
+      void fetchProtocol();
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slug, isAuthLoading, user]);
-
-  // Restaurar progreso desde el servidor
-  useEffect(() => {
-    if (!userAccess?.current_progress || !protocol) return;
-    const prog = userAccess.current_progress;
-    if (prog.completed_phases > 0) {
-      const initial = new Set<number>();
-      protocol.phases
-        .slice(0, prog.completed_phases)
-        .forEach((p) => initial.add(p.order));
-      setCompletedOrders(initial);
-    }
-  }, [userAccess, protocol]);
-
-  const fetchProtocol = async () => {
-    setIsLoading(true);
-    try {
-      if (user) {
-        try {
-          const full = await ProtocolController.read(slug);
-          setProtocol(full);
-          const myProtocols = await ProtocolController.getMyProtocols();
-          const access = myProtocols.find((p) => p.protocol_slug === slug) ?? null;
-          setUserAccess(access);
-          if (full.phases.length > 0) {
-            setOpenPhases(new Set([full.phases[0].id]));
-          }
-          return;
-        } catch (err: any) {
-          if (err.response?.status !== 403) throw err;
-        }
-      }
-      const pub = await ProtocolController.getBySlug(slug);
-      setProtocol(pub);
-    } catch {
-      toast.error("Protocolo no encontrado");
-      router.push("/protocolos");
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  }, [slug, isAuthLoading, fetchProtocol]);
 
   const handleAddToCart = async () => {
     if (!protocol) return;
@@ -112,16 +121,16 @@ export default function ProtocolPage() {
         toast.success("Protocolo agregado al carrito");
         window.dispatchEvent(new Event("cartUpdated"));
       }
-    } catch (error: any) {
-      if (
-        error.response?.status === 401 ||
-        error.response?.data?.error === "AUTHENTICATION_REQUIRED"
-      ) {
+    } catch (error) {
+      if (isAuthError(error)) {
         toast.info("Inicia sesión para comprar este protocolo", {
-          action: { label: "Iniciar sesión", onClick: () => router.push("/login") },
+          action: {
+            label: "Iniciar sesión",
+            onClick: () => router.push(`/login?redirect=${encodeURIComponent(`/protocolos/${slug}`)}`),
+          },
         });
       } else {
-        toast.error(error.response?.data?.message ?? "Error al agregar al carrito");
+        toast.error(getErrorMessage(error, "Error al agregar al carrito"));
       }
     } finally {
       setIsAddingToCart(false);
@@ -131,7 +140,8 @@ export default function ProtocolPage() {
   const togglePhase = (phaseId: number) => {
     setOpenPhases((prev) => {
       const next = new Set(prev);
-      next.has(phaseId) ? next.delete(phaseId) : next.add(phaseId);
+      if (next.has(phaseId)) next.delete(phaseId);
+      else next.add(phaseId);
       return next;
     });
   };
@@ -139,7 +149,8 @@ export default function ProtocolPage() {
   const togglePhaseComplete = async (phaseOrder: number) => {
     if (!userAccess) return;
     const newSet = new Set(completedOrders);
-    newSet.has(phaseOrder) ? newSet.delete(phaseOrder) : newSet.add(phaseOrder);
+    if (newSet.has(phaseOrder)) newSet.delete(phaseOrder);
+    else newSet.add(phaseOrder);
     const prev = completedOrders;
     setCompletedOrders(newSet);
 

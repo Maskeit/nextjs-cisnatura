@@ -1,39 +1,47 @@
 // ==================== STRIPE INTERFACES ====================
 
+// Contrato heredado: las respuestas de /payments NO llevan status_code en el cuerpo.
+
 /**
- * Respuesta al crear un Checkout Session
+ * POST /payments/stripe/create-checkout-session
  */
 export interface CreateCheckoutSessionResponse {
   success: boolean;
-  status_code: number;
   message: string;
   data: {
     session_id: string;
-    client_secret: string;
-    url?: string;  // URL del checkout hosteado (si usas redirect)
+    client_secret: string | null;
+    url?: string | null;  // URL del checkout hosteado (si usas redirect)
   };
 }
 
 /**
- * Request para crear checkout session desde el carrito
+ * Request para crear checkout session desde el carrito.
+ * El backend calcula el envío; solo lee address_id, payment_method y notes.
  */
 export interface CreateStripeCheckoutRequest {
-  address_id: number;
-  payment_method?: string;  // Siempre será "stripe"
-  shipping_cost?: number;    // Costo de envío calculado
-  notes?: string;            // Notas opcionales
+  address_id?: number | null; // Requerido solo si el carrito tiene productos físicos (ADDRESS_REQUIRED)
+  payment_method?: string;    // Siempre "stripe"
+  shipping_cost?: number;     // Informativo: el backend no lo usa
+  notes?: string;
 }
 
-/**
- * Información de pago completado
- */
+/** POST /payments/stripe/recover-session/{id} (admin) */
+export interface RecoverStripeSessionResponse {
+  success: boolean;
+  message: string;
+  order_id: number | null;
+}
+
+/** GET /payments/stripe/session/{id} → data */
 export interface StripePaymentInfo {
   session_id: string;
-  payment_intent: string;
+  payment_intent: string | null;
   payment_status: string;
+  /** En pesos (el backend ya divide entre 100) */
   amount_total: number;
   currency: string;
-  customer_email?: string;
+  customer_email?: string | null;
 }
 
 /**
@@ -67,18 +75,20 @@ export interface PaymentMethod {
 }
 
 // ==================== ERRORS ====================
+// Códigos y mensajes en lib/ApiErrors.ts (una sola fuente).
+export type StripeErrorCode = Extract<
+  import("@/lib/ApiErrors").ApiErrorCode,
+  | "PAYMENT_ERROR"
+  | "PAYMENT_SESSION_NOT_FOUND"
+  | "PAYMENT_NOT_COMPLETED"
+  | "EMPTY_CART"
+  | "ADDRESS_REQUIRED"
+  | "ADDRESS_NOT_FOUND"
+  | "INSUFFICIENT_STOCK"
+  | "PRODUCT_NOT_FOUND"
+  | "PROTOCOL_NOT_FOUND"
+  | "ADMIN_REQUIRED"
+  | "VALIDATION_ERROR"
+>;
 
-export type StripeErrorCode =
-  | "INVALID_SESSION"
-  | "PAYMENT_FAILED"
-  | "SESSION_EXPIRED"
-  | "INVALID_AMOUNT"
-  | "CART_EMPTY"
-  | "ADDRESS_NOT_FOUND";
-
-export interface StripeApiError {
-  success: false;
-  status_code: number;
-  message: string;
-  error: StripeErrorCode;
-}
+export type StripeApiError = import("@/lib/ApiErrors").ApiErrorBody;

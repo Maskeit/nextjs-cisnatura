@@ -28,7 +28,8 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@
 import estados from '@/lib/data/estados.json';
 import { Plus, Loader2 } from 'lucide-react';
 import AddressController from '@/lib/AddressController';
-import { Address, Estado } from '@/interfaces/Address';
+import { Address } from '@/interfaces/Address';
+import { showApiError } from '@/lib/ApiErrors';
 import { toast } from 'sonner';
 
 const addressFormSchema = z.object({
@@ -55,13 +56,6 @@ interface AddressFormProps {
 export default function AddressForm({ onSuccess, editAddress, maxReached }: AddressFormProps) {
   const [open, setOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-
-  const [municipios, setMunicipios] = useState<string[]>([]);
-
-  const handleEstadoChange = (estadoNombre: string) => {
-    const estadoMunicipios = estados[estadoNombre as keyof typeof estados] || [];
-    setMunicipios(estadoMunicipios);
-  };
 
 
   const form = useForm<AddressFormValues>({
@@ -116,16 +110,10 @@ export default function AddressForm({ onSuccess, editAddress, maxReached }: Addr
           onSuccess();
         }
       }
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error al guardar dirección:', error);
-
-      if (error.response?.data?.message) {
-        toast.error(error.response.data.message);
-      } else if (error.response?.status === 400) {
-        toast.error('Ya has alcanzado el límite de 3 direcciones');
-      } else {
-        toast.error('Error al guardar la dirección');
-      }
+      // MAX_ADDRESSES_REACHED, VALIDATION_ERROR (un toast por campo), etc.
+      showApiError(error, 'Error al guardar la dirección');
     } finally {
       setIsSubmitting(false);
     }
@@ -229,7 +217,6 @@ export default function AddressForm({ onSuccess, editAddress, maxReached }: Addr
                   <Select
                     onValueChange={(value) => {
                       field.onChange(value);
-                      handleEstadoChange(value);
                       form.setValue('city', ''); // Limpiar ciudad al cambiar estado
                     }}
                     value={field.value}
@@ -457,8 +444,7 @@ export default function AddressForm({ onSuccess, editAddress, maxReached }: Addr
                     <Select
                       onValueChange={(value) => {
                         field.onChange(value);
-                        handleEstadoChange(value);
-                        form.setValue('city', ''); // Limpiar ciudad al cambiar estado
+                          form.setValue('city', ''); // Limpiar ciudad al cambiar estado
                       }}
                       value={field.value}
                     >

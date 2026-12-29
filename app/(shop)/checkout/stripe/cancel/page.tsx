@@ -1,7 +1,7 @@
 'use client';
 
-import { Suspense, useEffect } from 'react';
-import { useSearchParams, useRouter } from 'next/navigation';
+import { Suspense } from 'react';
+import { useRouter } from 'next/navigation';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -10,11 +10,6 @@ import { Separator } from '@/components/ui/separator';
 
 function StripeCancelContent() {
   const router = useRouter();
-  const searchParams = useSearchParams();
-
-  useEffect(() => {
-    const sessionId = searchParams.get('session_id');
-  }, [searchParams]);
 
   return (
     <div className="min-h-screen px-4 md:px-6 py-6 md:py-8">
